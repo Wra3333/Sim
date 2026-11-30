@@ -8,13 +8,6 @@
               <IconAnalytics class="title-icon" />
               <span class="title-text">Аналитика оборудования</span>
             </h2>
-            <span v-if="!isMobile" class="count">Всего оборудования: {{ equipmentItems.length }}</span>
-            <span v-if="!isMobile" class="count count-blue">
-              Всего занятий: {{ totalLessons }}
-            </span>
-            <span v-if="!isMobile" class="count count-green">
-              Записей учета: {{ workTimeStore.items.length }}
-            </span>
           </div>
 
           <div class="toolbar-right">
@@ -86,36 +79,77 @@
           </div>
         </div>
 
-        <div v-if="!loading" class="stats-grid">
-          <div class="stat-card">
+        <div v-if="!loading" class="stats-grid summary-grid">
+          <div class="stat-card summary-card">
             <div class="stat-icon"><IconEquipment /></div>
             <div class="stat-info">
-              <div class="stat-value">{{ equipmentWithWork }}</div>
-              <div class="stat-label">Оборудования</div>
+              <div class="stat-label">Используемое оборудование</div>
+              <div class="stat-value">{{ usedEquipmentCount }} из {{ equipmentScopeCount }}</div>
+              <div class="usage-track"><div :style="{ width: usagePercent + '%' }"></div></div>
+              <div class="stat-label">{{ usagePercent.toLocaleString('ru-RU') }}% {{ selectedMetrics.length ? 'выбранного оборудования' : 'оборудования' }} задействовано</div>
             </div>
           </div>
-          <div class="stat-card">
-            <div class="stat-icon"><IconClock /></div>
-            <div class="stat-info">
-              <div class="stat-value">{{ formatHours(totalHours) }}</div>
-              <div class="stat-label">Всего часов работы</div>
-            </div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-icon"><IconStudents /></div>
-            <div class="stat-info">
-              <div class="stat-value">{{ totalParticipants }}</div>
-              <div class="stat-label">Всего участников</div>
-            </div>
-          </div>
-          <div class="stat-card">
+          <div class="stat-card summary-card">
             <div class="stat-icon"><IconLessons /></div>
             <div class="stat-info">
-              <div class="stat-value">{{ totalLessons }}</div>
-              <div class="stat-label">Всего занятий</div>
+              <div class="stat-label">Проведено занятий с оборудованием</div>
+              <div class="stat-value">{{ uniqueLessonCount }}</div>
+              <div class="stat-label">Уникальные занятия по записям эксплуатации</div>
             </div>
           </div>
         </div>
+
+        <section v-if="!loading && selectedMetrics.length > 1" class="detail-panel">
+          <h3>Сравнение оборудования</h3>
+          <div class="comparison-scroll">
+            <table class="comparison-table">
+              <thead><tr><th>Оборудование</th><th>Занятий</th><th>Время эксплуатации</th><th>Количество участников занятий</th><th>Последнее использование</th><th>Учебных групп</th><th>Преподавателей</th></tr></thead>
+              <tbody><tr v-for="m in selectedMetrics" :key="m.id"><td>{{ m.name }}</td><td>{{ m.lessons }}</td><td>{{ formatHours(m.hours) }}</td><td>{{ m.people }}</td><td>{{ m.last || '—' }}</td><td>{{ m.groups }}</td><td>{{ m.teachers }}</td></tr></tbody>
+            </table>
+          </div>
+          <p class="metric-note">Количество участников занятий (без исключения повторных участников).</p>
+          <h4>Востребованность по числу занятий</h4>
+          <div v-for="m in selectedMetrics" :key="m.id" class="bar-row">
+            <div class="bar-label"><span>{{ m.name }}</span><strong>{{ m.lessons }}</strong></div>
+            <div class="bar-track"><div :style="{ width: (m.lessons / comparisonMax * 100) + '%' }"></div></div>
+          </div>
+        </section>
+
+        <div v-if="!loading && selectedMetrics.length > 1" class="detail-toolbar">
+          <label v-if="selectedMetrics.length > 1">Подробная аналитика
+            <select v-model="detailId" class="form-control">
+              <option v-for="eq in filteredEquipment" :key="eq.id" :value="eq.id">{{ equipmentName(eq) }}</option>
+            </select>
+          </label>
+
+        </div>
+        <section v-if="!loading && detailMetrics && selectedMetrics.length > 0" class="detail-panel">
+          <h3>{{ detailMetrics.name }}</h3>
+          <p v-if="!detailMetrics.lessons" class="empty-hint">За выбранный период использование оборудования на занятиях не зарегистрировано.</p>
+          <template v-else>
+          <div class="metric-grid">
+            <div><strong>{{ formatHours(detailMetrics.hours) }}</strong><span>Время эксплуатации</span></div>
+            <div><strong>{{ detailMetrics.lessons }}</strong><span>Проведено занятий</span></div>
+            <div><strong>{{ detailMetrics.people }}</strong><span>Количество участников занятий</span><span>(без исключения повторных участников)</span></div>
+            <div><strong>{{ detailMetrics.last || '—' }}</strong><span>Последнее использование в периоде</span></div>
+            <div><strong>{{ detailMetrics.groups }}</strong><span>Учебных групп</span></div>
+            <div><strong>{{ detailMetrics.teachers }}</strong><span>Преподавателей</span></div>
+          </div>
+          <h4>Динамика занятий по месяцам</h4>
+          <div v-if="!detailMetrics.months.length" class="empty-hint">Нет записей за выбранный период</div>
+          <div v-for="m in detailMetrics.months" :key="m.label" class="bar-row">
+            <div class="bar-label"><span>{{ m.label }}</span><strong>{{ m.count }}</strong></div>
+            <div class="bar-track"><div :style="{ width: (m.count / detailMetrics.monthMax * 100) + '%' }"></div></div>
+          </div>
+          <h4>Уровни образования (количество занятий)</h4>
+          <div v-for="m in detailMetrics.levels" :key="m.label" class="bar-row">
+            <div class="bar-label"><span>{{ m.label }}</span><strong>{{ m.count }}</strong></div>
+            <div class="bar-track"><div :style="{ width: (m.count / Math.max(1, detailMetrics.lessons) * 100) + '%' }"></div></div>
+          </div>
+          <p class="metric-note">Количество участников суммируется по записям эксплуатации данного оборудования.</p>
+          </template>
+        </section>
+        <h3 v-if="!loading && filteredEquipment.length" class="history-heading">Оборудование и история занятий</h3>
 
         <AnalyticsSkeleton v-if="loading" />
 
@@ -231,8 +265,8 @@ import AnalyticsFilters from '../components/analytics/AnalyticsFilters.vue';
 import EquipmentAccordion from '../components/analytics/EquipmentAccordion.vue';
 import AnalyticsSkeleton from '../components/analytics/AnalyticsSkeleton.vue';
 import {
-  IconAnalytics, IconClock, IconStudents, IconLessons,
-  IconRefresh, IconReset, IconInbox, IconEquipment, IconFilter
+  IconAnalytics, IconEquipment, IconLessons,
+  IconRefresh, IconReset, IconInbox, IconFilter
 } from '../components/icons';
 import { EDUCATION_LEVELS } from '../constants/education';
 
@@ -243,7 +277,7 @@ const templatesStore = useTemplatesStore();
 const workTimeStore = useWorkTimeStore();
 const toast = useToastStore();
 
-const { items: equipmentItems, allEquipment } = storeToRefs(equipmentStore);
+const { allEquipment } = storeToRefs(equipmentStore);
 const { items: lessonsItems } = storeToRefs(lessonsStore);
 const { filters, pagination } = storeToRefs(uiStore);
 
@@ -319,14 +353,6 @@ const activeFiltersCount = computed(() => {
   return n;
 });
 
-const getEquipmentList = (lesson) => {
-  if (!lesson.equipment_list) return [];
-  if (typeof lesson.equipment_list === 'string') {
-    try { return JSON.parse(lesson.equipment_list); } catch { return []; }
-  }
-  return lesson.equipment_list || [];
-};
-
 // ============================================
 //  ФИЛЬТРАЦИЯ ЗАНЯТИЙ
 // ============================================
@@ -343,13 +369,6 @@ const filteredLessons = computed(() => {
   if (f.course) result = result.filter(l => String(l.course) === String(f.course));
   if (f.teacher) result = result.filter(l => l.teacher === f.teacher);
 
-  if (f.equipmentIds?.length > 0) {
-    result = result.filter(lesson => {
-      const list = getEquipmentList(lesson);
-      return list.some(eq => f.equipmentIds.includes(eq.equipment_id));
-    });
-  }
-
   const dir = f.sortDirection === 'asc' ? 1 : -1;
   result.sort((a, b) => {
     const da = a.date ? new Date(a.date).getTime() : 0;
@@ -364,50 +383,98 @@ const filteredLessons = computed(() => {
 //  ФИЛЬТРОВАННЫЕ WORKTIME — основа всех расчётов
 // ============================================
 const filteredWorkTime = computed(() => {
-  const lessonIds = new Set(filteredLessons.value.map(l => l.id));
-  const selectedIds = analyticsFilters.value.equipmentIds || [];
+  const lessonIds = new Set(filteredLessons.value.map(l => String(l.id)));
+  const selectedIds = (analyticsFilters.value.equipmentIds || []).map(String);
 
   return workTimeStore.items.filter(wt => {
-    if (!lessonIds.has(wt.lesson_id)) return false;
-    if (selectedIds.length > 0 && !selectedIds.includes(wt.equipment_id)) return false;
+    if (!lessonIds.has(String(wt.lesson_id))) return false;
+    if (selectedIds.length > 0 && !selectedIds.includes(String(wt.equipment_id))) return false;
     return true;
   });
 });
 
-// ============================================
-//  ИТОГОВЫЕ ЦИФРЫ
-// ============================================
-
-// Оборудования — уникальные единицы
-const equipmentWithWork = computed(() => {
-  const ids = new Set(filteredWorkTime.value.map(wt => wt.equipment_id));
-  return ids.size;
-});
-
-// Часы — простая сумма
-const totalHours = computed(() =>
-  filteredWorkTime.value.reduce((s, wt) => s + Number(wt.total_hours || 0), 0)
-);
-
-// Участники — простая сумма
-const totalParticipants = computed(() =>
-  filteredWorkTime.value.reduce((s, wt) => s + Number(wt.students_count || 0), 0)
-);
-
-// Занятий — просто количество записей worktime
-const totalLessons = computed(() => filteredWorkTime.value.length);
-
-// ============================================
-//  СПИСОК ОБОРУДОВАНИЯ
-// ============================================
-const filteredEquipment = computed(() => {
-  const selected = analyticsFilters.value.equipmentIds || [];
-  if (selected.length > 0) {
-    return allEquipment.value.filter(eq => selected.includes(eq.id));
+// Индивидуальные показатели, без суммирования разных единиц оборудования.
+const detailId = ref(null);
+const equipmentName = eq => eq.name || eq.title || eq.equipment_name || `Оборудование № ${eq.id}`;
+const dateKey = value => String(value || '').slice(0, 10);
+const distinctCount = values => new Set(values.filter(v => v != null && String(v).trim()).map(v => String(v).trim())).size;
+const lessonMap = computed(() => new Map(lessonsItems.value.map(l => [String(l.id), l])));
+const metricsById = computed(() => {
+  const records = new Map();
+  const lastDates = new Map();
+  for (const wt of workTimeStore.items) {
+    const id = String(wt.equipment_id);
+    const date = dateKey(lessonMap.value.get(String(wt.lesson_id))?.date);
+    if (date && date > (lastDates.get(id) || '')) lastDates.set(id, date);
   }
-  const ids = new Set(filteredWorkTime.value.map(wt => wt.equipment_id));
-  return allEquipment.value.filter(eq => ids.has(eq.id));
+  for (const wt of filteredWorkTime.value) {
+    const id = String(wt.equipment_id);
+    if (!records.has(id)) records.set(id, []);
+    records.get(id).push(wt);
+  }
+  const result = new Map();
+  const now = new Date();
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  for (const eq of allEquipment.value) {
+    const id = String(eq.id);
+    const rows = records.get(id) || [];
+    const lessons = [...new Set(rows.map(wt => String(wt.lesson_id)))].map(id => lessonMap.value.get(id)).filter(Boolean);
+    const dates = lessons.map(l => dateKey(l.date)).filter(Boolean).sort();
+    const months = new Map();
+    const levels = new Map();
+    for (const l of lessons) {
+      const month = dateKey(l.date).slice(0, 7);
+      if (month) months.set(month, (months.get(month) || 0) + 1);
+      const level = EDUCATION_LEVELS.find(x => String(x.value) === String(l.participant_type))?.label || l.participant_type || 'Не указано';
+      levels.set(level, (levels.get(level) || 0) + 1);
+    }
+    // Заполняем пропущенные месяцы нулями в пределах выбранного периода/истории.
+    const start = dateKey(analyticsFilters.value.dateFrom || dates[0]).slice(0, 7);
+    const end = dateKey(analyticsFilters.value.dateTo || dates[dates.length - 1]).slice(0, 7);
+    if (start && end && start <= end) {
+      const d = new Date(start + '-01T00:00:00Z');
+      for (let i = 0; i < 1200 && d.toISOString().slice(0, 7) <= end; i++, d.setUTCMonth(d.getUTCMonth() + 1)) {
+        const key = d.toISOString().slice(0, 7);
+        if (!months.has(key)) months.set(key, 0);
+      }
+    }
+    const lastAll = lastDates.get(id);
+    result.set(id, {
+      id: eq.id, name: equipmentName(eq), lessons: lessons.length,
+      hours: rows.reduce((s, wt) => s + (Number(wt.total_hours) || 0), 0),
+      people: rows.reduce((s, wt) => s + (Number(wt.students_count) || 0), 0),
+      last: dates[dates.length - 1] || '',
+      idle: lastAll ? Math.max(0, Math.floor((today - Date.parse(lastAll + 'T00:00:00Z')) / 86400000)) : null,
+      days: distinctCount(dates), groups: distinctCount(lessons.map(l => l.group)), teachers: distinctCount(lessons.map(l => l.teacher)),
+      months: [...months].sort(([a], [b]) => a.localeCompare(b)).map(([label, count]) => ({label, count})),
+      monthMax: Math.max(1, ...months.values()),
+      levels: [...levels].map(([label, count]) => ({label, count})).sort((a,b) => b.count - a.count)
+    });
+  }
+  return result;
 });
+const filteredEquipment = computed(() => {
+  const selected = (analyticsFilters.value.equipmentIds || []).map(String);
+  const hasActivityFilters = ['group','participantType','dateFrom','dateTo','faculty','specialty','course','teacher'].some(k => analyticsFilters.value[k]);
+  return allEquipment.value.filter(eq => {
+    const m = metricsById.value.get(String(eq.id));
+    return selected.length ? selected.includes(String(eq.id)) : !hasActivityFilters || m.lessons > 0;
+  });
+});
+const selectedMetrics = computed(() => (analyticsFilters.value.equipmentIds || []).length ? filteredEquipment.value.map(eq => metricsById.value.get(String(eq.id))) : []);
+const equipmentScopeCount = computed(() => selectedMetrics.value.length || allEquipment.value.length);
+const usedEquipmentCount = computed(() => {
+  const scope = new Set((selectedMetrics.value.length ? selectedMetrics.value : allEquipment.value).map(eq => String(eq.id)));
+  return new Set(filteredWorkTime.value.map(wt => String(wt.equipment_id)).filter(id => scope.has(id))).size;
+});
+const usagePercent = computed(() => equipmentScopeCount.value ? Math.round(usedEquipmentCount.value / equipmentScopeCount.value * 1000) / 10 : 0);
+const uniqueLessonCount = computed(() => distinctCount(filteredWorkTime.value.map(wt => wt.lesson_id)));
+const comparisonMax = computed(() => Math.max(1, ...selectedMetrics.value.map(m => m.lessons)));
+const detailMetrics = computed(() => metricsById.value.get(String(detailId.value)));
+watch(filteredEquipment, list => {
+  if (!list.some(eq => String(eq.id) === String(detailId.value))) detailId.value = list[0]?.id ?? null;
+}, { immediate: true });
+
 
 const uniqueGroups = computed(() => {
   const groups = lessonsItems.value
@@ -421,28 +488,28 @@ const uniqueGroups = computed(() => {
 // ============================================
 const getWorkTimeForLesson = (lessonId, equipmentId) =>
   filteredWorkTime.value.find(
-    wt => wt.lesson_id === lessonId && wt.equipment_id === equipmentId
+    wt => String(wt.lesson_id) === String(lessonId) && String(wt.equipment_id) === String(equipmentId)
   );
 
 const getEquipmentTotalHours = (equipmentId) => {
   return filteredWorkTime.value
-    .filter(wt => wt.equipment_id === equipmentId)
+    .filter(wt => String(wt.equipment_id) === String(equipmentId))
     .reduce((sum, wt) => sum + Number(wt.total_hours || 0), 0);
 };
 
 const getEquipmentTotalParticipants = (equipmentId) => {
   return filteredWorkTime.value
-    .filter(wt => wt.equipment_id === equipmentId)
+    .filter(wt => String(wt.equipment_id) === String(equipmentId))
     .reduce((sum, wt) => sum + Number(wt.students_count || 0), 0);
 };
 
 const getEquipmentLessons = (equipmentId) => {
   const lessonIds = new Set(
     filteredWorkTime.value
-      .filter(wt => wt.equipment_id === equipmentId)
-      .map(wt => wt.lesson_id)
+      .filter(wt => String(wt.equipment_id) === String(equipmentId))
+      .map(wt => String(wt.lesson_id))
   );
-  return filteredLessons.value.filter(l => lessonIds.has(l.id));
+  return filteredLessons.value.filter(l => lessonIds.has(String(l.id)));
 };
 
 // ============================================
@@ -815,4 +882,33 @@ onActivated(loadAllData);
   .drawer-window { width: 100vw; max-width: 100vw; }
   .drawer-body { padding: 16px 14px 20px; }
 }
+
+.detail-panel { border: 1px solid #dce3eb; border-radius: 12px; padding: 20px; margin-bottom: 16px; background: #fff; }
+.detail-panel h3, .history-heading { color: #07558e; font-size: 18px; margin: 0 0 16px; }
+.detail-panel h4 { font-size: 15px; margin: 20px 0 12px; color: #34465b; }
+.comparison-scroll { overflow-x: auto; }
+.comparison-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.comparison-table th, .comparison-table td { padding: 12px; text-align: left; border-bottom: 1px solid #e8edf3; }
+.comparison-table th { background: #f5f8fb; color: #536578; }
+.metric-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(150px,1fr)); gap: 12px; }
+.metric-grid > div { border: 1px solid #e1e7ef; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 5px; }
+.metric-grid strong { font-size: 20px; color: #14243a; }
+.metric-grid span, .metric-note { font-size: 13px; color: #65768a; }
+.bar-row { margin: 10px 0; }
+.bar-label { display:flex; justify-content:space-between; gap:12px; font-size:13px; margin-bottom:5px; }
+.bar-track { height: 10px; border-radius: 4px; background: #eaf0f6; overflow:hidden; }
+.bar-track > div { height:100%; background:#2676c8; border-radius:4px; }
+.detail-toolbar { display:flex; flex-wrap:wrap; gap:12px; margin-bottom:16px; }
+.detail-toolbar label { display:flex; flex-direction:column; gap:5px; font-size:13px; flex:1; min-width:180px; }
+.detail-toolbar select { padding:8px; border:1px solid #dce3eb; border-radius:6px; background:#fff; max-width:100%; }
+.detail-toggle { margin-bottom:16px; }
+@media(max-width:480px) { .detail-panel { padding:12px; } .metric-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .metric-grid strong { font-size:16px; } }
+
+.summary-grid.stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.summary-card { align-items: flex-start; border: 1px solid #dce3eb; }
+.summary-card .stat-info { flex: 1; min-width: 0; }
+.summary-card .stat-value { margin: 5px 0; }
+.usage-track { height: 4px; border-radius: 4px; overflow: hidden; background: #e5eaf0; margin: 7px 0; }
+.usage-track > div { height: 100%; background: #0d6efd; }
+@media(max-width: 600px) { .summary-grid.stats-grid { grid-template-columns: 1fr; } }
 </style>
