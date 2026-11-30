@@ -179,26 +179,26 @@
             <div class="section-header">
               <h3>
                 <IconLessons class="h-icon" />
-                Последние занятия
+                Ближайшие занятия
               </h3>
               <router-link to="/lessons" class="section-link">
                 Все занятия →
               </router-link>
             </div>
 
-            <div v-if="recentLessons.length === 0" class="empty-state">
+            <div v-if="upcomingLessons.length === 0" class="empty-state">
               <IconList class="empty-icon" />
-              <span>Нет занятий</span>
+              <span>Нет запланированных занятий</span>
             </div>
 
             <div v-else class="recent-list">
               <div
-                v-for="lesson in recentLessons"
+                v-for="lesson in upcomingLessons"
                 :key="lesson.id"
-                class="recent-item"
+                class="recent-item quick-lesson"
               >
                 <span class="badge badge-lesson" :class="getStatusClass(lesson.status)">
-                  {{ lesson.status }}
+                  {{ isOverdue(lesson) ? 'Просрочено' : lesson.status }}
                 </span>
                 <div class="item-content">
                   <span class="item-title">{{ lesson.title }}</span>
@@ -217,6 +217,10 @@
                       {{ lesson.equipment_list.length }} ед.
                     </span>
                   </span>
+                  <div v-if="canManageLessons" class="quick-actions">
+                    <button type="button" class="btn quick-complete" :disabled="busyLesson !== null" @click.stop="changeLesson(lesson, true)">Провести</button>
+                    <button type="button" class="btn quick-cancel" :disabled="busyLesson !== null" @click.stop="changeLesson(lesson, false)">Отменить</button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -224,11 +228,17 @@
         </div>
       </div>
     </template>
+    <ConfirmModal v-model:visible="show" :title="config.title" :message="config.message"
+      :confirm-text="config.confirmText" :cancel-text="config.cancelText"
+      :confirm-variant="config.confirmVariant" @confirm="onConfirm" @cancel="onCancel" />
   </div>
 </template>
 
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
+import { useAuthStore } from '../stores/auth.store';
+import { useConfirm } from '../composables/useConfirm';
+import ConfirmModal from '../components/ConfirmModal.vue';
 import { useRouter } from 'vue-router';
 import { storeToRefs } from 'pinia';
 import { useEquipmentStore, useRepairsStore, useLessonsStore, useWorkTimeStore } from '../stores';
@@ -348,11 +358,58 @@ const resolvedRepairs = computed(() =>
     .slice(0, 5)
 );
 
-const recentLessons = computed(() =>
-  [...lessonsItems.value]
-    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
-    .slice(0, 5)
-);
+const authStore = useAuthStore();
+const canManageLessons = computed(() => authStore.hasRole('admin', 'methodist', 'lab_assistant'));
+const { show, config, confirm, onConfirm, onCancel } = useConfirm();
+const busyLesson = ref(null);
+const now = ref(Date.now());
+let clockTimer;
+onMounted(() => { clockTimer = setInterval(() => { now.value = Date.now(); }, 30000); });
+onBeforeUnmount(() => clearInterval(clockTimer));
+
+const lessonTime = (lesson, field = 'start_time') => {
+  const date = String(lesson.date || '').slice(0, 10);
+  const time = String(lesson[field] || '00:00').slice(0, 8);
+  const timestamp = new Date(`${date}T${time}`).getTime();
+  return Number.isFinite(timestamp) ? timestamp : Infinity;
+};
+const isOverdue = lesson => lessonTime(lesson, 'end_time') < now.value;
+const upcomingLessons = computed(() => lessonsItems.value
+  .filter(l => l.status === 'Запланировано')
+  .sort((a, b) => {
+    const overdueA = isOverdue(a), overdueB = isOverdue(b);
+    if (overdueA !== overdueB) return overdueA ? -1 : 1;
+    // Просроченные: ближайшие к текущему времени; будущие: по возрастанию.
+    return overdueA ? lessonTime(b) - lessonTime(a) : lessonTime(a) - lessonTime(b);
+  })
+  .slice(0, 5));
+
+const changeLesson = async (lesson, complete) => {
+  if (!canManageLessons.value || busyLesson.value !== null || lesson.status !== 'Запланировано') return;
+  busyLesson.value = lesson.id;
+  try {
+    const confirmed = await confirm({
+      title: complete ? 'Провести занятие?' : 'Отменить занятие?',
+      message: complete ? `Подтвердите, что занятие «${lesson.title}» фактически проведено.` : `Отменить занятие «${lesson.title}»? Оно останется в журнале.`,
+      confirmText: complete ? 'Да, провести' : 'Да, отменить',
+      confirmVariant: complete ? 'success' : 'danger'
+    });
+    if (!confirmed) return;
+    await lessonsStore.fetchAll();
+    const current = lessonsItems.value.find(l => String(l.id) === String(lesson.id));
+    if (!current || current.status !== 'Запланировано') {
+      toast.warning('Статус занятия уже изменился.');
+      return;
+    }
+    if (complete) await lessonsStore.complete(lesson.id);
+    else await lessonsStore.update(lesson.id, { status: 'Отменено' });
+    toast.success(complete ? 'Занятие проведено' : 'Занятие отменено');
+    await loadData();
+  } catch (error) {
+    toast.error(error?.response?.data?.message || 'Не удалось выполнить действие');
+    try { await loadData(); } catch { /* Ошибка загрузки обработана в loadData */ }
+  } finally { busyLesson.value = null; }
+};
 
 const formattedHours = computed(() => formatHours(stats.value.hours));
 
@@ -1104,4 +1161,12 @@ onMounted(loadData);
     padding: 1px 4px;
   }
 }
+
+.quick-lesson { align-items: flex-start; padding: 12px 8px; }
+.quick-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 9px; }
+.quick-actions .btn { padding: 6px 12px; font-size: 12px; border-radius: 6px; }
+.quick-complete { background: #e8f4eb; color: #21663b; border: 1px solid #bdddc6; }
+.quick-cancel { background: white; color: #b53b3b; border: 1px solid #e4bcbc; }
+.quick-actions .btn:disabled { opacity: .55; cursor: not-allowed; }
+@media (max-width: 600px) { .quick-lesson .item-content { flex-basis: 100%; } .quick-actions .btn { flex: 1; justify-content: center; } }
 </style>

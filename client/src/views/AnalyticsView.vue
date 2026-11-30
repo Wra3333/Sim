@@ -357,7 +357,7 @@ const activeFiltersCount = computed(() => {
 //  ФИЛЬТРАЦИЯ ЗАНЯТИЙ
 // ============================================
 const filteredLessons = computed(() => {
-  let result = [...lessonsItems.value];
+  let result = lessonsItems.value.filter(l => l.status === 'Проведено');
   const f = analyticsFilters.value;
 
   if (f.group) result = result.filter(l => l.group === f.group);
