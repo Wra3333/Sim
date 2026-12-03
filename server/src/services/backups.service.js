@@ -3,6 +3,8 @@ const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const fs = require('node:fs');
 const path = require('node:path');
+const archiver = require('archiver');
+const { UPLOADS_ROOT } = require('../utils/fileUtils');
 const { Errors: { MoleculerClientError } } = require('moleculer');
 const AuthorizeMixin = require('../mixins/authorize.mixin');
 const restoreState = require('../middlewares/database-restore-state');
@@ -28,7 +30,8 @@ function postgresExecutable(name) {
 const directory = path.resolve(process.env.BACKUP_DIR || path.join(__dirname, '../../backups'));
 const dailyMarker = path.join(directory, 'last-scheduled-backup');
 const scheduleFile = path.join(directory, 'schedule.json');
-const defaultSchedule = { enabled: true, time: '03:00' };
+const defaultSchedule = { enabled: true, time: '03:00', intervalDays: 1 };
+const millisecondsPerDay = 24 * 60 * 60 * 1000;
 const timeZone = process.env.BACKUP_TIME_ZONE || 'Asia/Chita';
 const clock = new Intl.DateTimeFormat('sv-SE', {
   timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
@@ -37,7 +40,8 @@ const archivePattern = /^(manual|before-restore|daily-\d{4}-\d{2}-\d{2})_(\d{4}-
 
 async function schedule() {
   try {
-    return JSON.parse(await fs.promises.readFile(scheduleFile, 'utf8'));
+    const saved = JSON.parse(await fs.promises.readFile(scheduleFile, 'utf8'));
+    return { ...defaultSchedule, ...saved };
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
     return defaultSchedule;
@@ -45,6 +49,11 @@ async function schedule() {
 }
 
 const archiveParam = { name: { type: 'string', pattern: archivePattern } };
+const downloadParams = {
+  includeUploads: { type: 'boolean', optional: true },
+  includePhotos: { type: 'boolean', optional: true }
+};
+const photoExtensions = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.avif', '.bmp']);
 
 function archivePath(name) {
   if (!archivePattern.test(name)) throw new MoleculerClientError('Неверное имя копии', 422, 'INVALID_ARCHIVE');
@@ -88,6 +97,7 @@ async function archives() {
 
 async function download(ctx, archive) {
   const stats = await archiveInfo(archive.name);
+  if (ctx.params?.includeUploads || ctx.params?.includePhotos) return downloadBundle(ctx, archive);
   const file = await fs.promises.open(archivePath(archive.name), 'r');
   ctx.meta.$responseType = 'application/octet-stream';
   ctx.meta.$responseHeaders = {
@@ -96,6 +106,51 @@ async function download(ctx, archive) {
     'Content-Disposition': 'attachment; filename="' + archive.name + '"'
   };
   return file.createReadStream();
+}
+
+async function* uploadedFiles(folders, photosOnly) {
+  const directory = path.join(UPLOADS_ROOT, ...folders);
+  const entries = await fs.promises.readdir(directory, { withFileTypes: true }).catch(error => {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  });
+  for (const entry of entries) {
+    if (/[\\:]/.test(entry.name)) continue;
+    if (folders.length === 0 && entry.name.toLowerCase() === 'temp') continue;
+    const segments = [...folders, entry.name];
+    if (entry.isDirectory() && !photosOnly) {
+      yield* uploadedFiles(segments, photosOnly);
+    } else if (entry.isFile() && (!photosOnly || photoExtensions.has(path.extname(entry.name).toLowerCase()))) {
+      yield segments;
+    }
+  }
+}
+
+async function downloadBundle(ctx, archive) {
+  const photosOnly = !ctx.params.includeUploads;
+  const files = [];
+  for await (const segments of uploadedFiles([], photosOnly)) files.push(segments);
+
+  const zip = archiver('zip', { store: true });
+  const abort = error => {
+    zip.abort();
+    zip.destroy(error);
+  };
+
+  const suffix = photosOnly ? '-with-photos.zip' : '-with-files.zip';
+  ctx.meta.$responseType = 'application/zip';
+  ctx.meta.$responseHeaders = {
+    'Cache-Control': 'no-store',
+    'Content-Disposition': 'attachment; filename="' + archive.name.replace(/\.dump$/, suffix) + '"'
+  };
+  zip.on('warning', abort);
+  zip.file(archivePath(archive.name), { name: archive.name });
+  for (const segments of files) {
+    zip.file(path.join(UPLOADS_ROOT, ...segments), { name: ['uploads', ...segments].join('/') });
+  }
+
+  setImmediate(() => zip.finalize().catch(abort));
+  return zip;
 }
 
 module.exports = {
@@ -115,21 +170,28 @@ module.exports = {
       roles: ['admin'],
       params: {
         enabled: { type: 'boolean' },
-        time: { type: 'string', pattern: /^(?:[01]\d|2[0-3]):[0-5]\d$/ }
+        time: { type: 'string', pattern: /^(?:[01]\d|2[0-3]):[0-5]\d$/ },
+        intervalDays: { type: 'number', integer: true, min: 1, max: 365, optional: true }
       },
       async handler(ctx) {
         const { enabled, time } = ctx.params;
         const before = await schedule();
+        const intervalDays = ctx.params.intervalDays ?? before.intervalDays;
+        const config = { enabled, time, intervalDays };
         await fs.promises.mkdir(directory, { recursive: true, mode: 0o700 });
         const temporary = scheduleFile + '.' + randomUUID();
         try {
-          await fs.promises.writeFile(temporary, JSON.stringify({ enabled, time }), { mode: 0o600 });
+          await fs.promises.writeFile(temporary, JSON.stringify(config), { mode: 0o600 });
           await fs.promises.rename(temporary, scheduleFile);
         } finally {
           await fs.promises.rm(temporary, { force: true });
         }
-        ctx.auditChanges = { enabled: { before: before.enabled, after: enabled }, time: { before: before.time, after: time } };
-        return { enabled, time };
+        ctx.auditChanges = {
+          enabled: { before: before.enabled, after: enabled },
+          time: { before: before.time, after: time },
+          intervalDays: { before: before.intervalDays, after: intervalDays }
+        };
+        return config;
       }
     },
     create: {
@@ -149,7 +211,7 @@ module.exports = {
     },
     download: {
       roles: ['admin'],
-      params: archiveParam,
+      params: { ...archiveParam, ...downloadParams },
       handler(ctx) {
         ctx.auditChanges = { archive: { after: ctx.params.name } };
         return download(ctx, { name: ctx.params.name });
@@ -198,6 +260,7 @@ module.exports = {
     },
     latest: {
       roles: ['admin'],
+      params: downloadParams,
       async handler(ctx) {
         const [archive] = await archives();
         if (!archive) throw new Error('На сервере пока нет резервных копий');
@@ -244,11 +307,22 @@ module.exports = {
         const last = await fs.promises.readFile(dailyMarker, 'utf8').catch(error => {
           if (error.code !== 'ENOENT') throw error;
         });
-        if (restoreState.restoring || last === day) return;
-        if (!(await archives()).some(archive => archive.kind === kind)) {
-          if (restoreState.restoring) return;
-          await this.createArchive(kind);
+        const today = Date.parse(day);
+        const intervalElapsed = previousDay => {
+          const previous = Date.parse(previousDay);
+          return !Number.isFinite(previous) ||
+            today - previous >= config.intervalDays * millisecondsPerDay;
+        };
+        const markerDay = last?.trim();
+        if (restoreState.restoring || !intervalElapsed(markerDay)) return;
+
+        const lastArchiveDay = (await archives()).find(archive => archive.kind.startsWith('daily-'))?.kind.slice(6);
+        if (lastArchiveDay === day) {
+          await fs.promises.writeFile(dailyMarker, day, { mode: 0o600 });
+          return;
         }
+        if (restoreState.restoring || !intervalElapsed(lastArchiveDay)) return;
+        await this.createArchive(kind);
         await fs.promises.writeFile(dailyMarker, day, { mode: 0o600 });
       } catch (error) {
         this.logger.error('Ошибка резервного копирования по расписанию', error.message);

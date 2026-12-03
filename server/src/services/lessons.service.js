@@ -410,50 +410,60 @@ module.exports = {
         id: { type: 'number', required: true, integer: true, positive: true, convert: true }
       },
       handler: async function(ctx) {
-        const lesson = await Lesson.findByPk(ctx.params.id);
-        if (!lesson) throw new Error('Занятие не найдено');
-        if (lesson.status === 'Проведено') throw new Error('Занятие уже проведено');
+        return Lesson.sequelize.transaction(async transaction => {
+          const lesson = await Lesson.findByPk(ctx.params.id, { transaction, lock: transaction.LOCK.UPDATE });
+          if (!lesson) throw new Error('Занятие не найдено');
+          if (lesson.status === 'Проведено') throw new Error('Занятие уже проведено');
 
-        const equipments = lesson.equipment_list
-          ? (typeof lesson.equipment_list === 'string' ? JSON.parse(lesson.equipment_list) : lesson.equipment_list)
-          : [];
+          const equipments = lesson.equipment_list
+            ? (typeof lesson.equipment_list === 'string' ? JSON.parse(lesson.equipment_list) : lesson.equipment_list)
+            : [];
 
-        if (equipments && equipments.length > 0) {
-          const ids = equipments.map(eq => eq.equipment_id);
-          const equipment = await Equipment.findAll({ where: { id: ids } });
+          if (equipments && equipments.length > 0) {
+            const ids = equipments.map(eq => eq.equipment_id);
+            const equipment = await Equipment.findAll({ where: { id: ids }, transaction });
 
-          const invalid = equipment.filter(isEquipmentInvalid);
+            if (equipment.length !== new Set(ids).size) throw new Error('Оборудование для занятия не найдено');
+            const invalid = equipment.filter(isEquipmentInvalid);
 
-          if (invalid.length > 0) {
-            const names = invalid
-              .map(e => `${e.name} (статус: ${e.working_status}, списание: ${e.write_off_status})`)
-              .join(', ');
-            throw new Error(`Оборудование не может быть использовано в занятии: ${names}`);
-          }
+            if (invalid.length > 0) {
+              const names = invalid
+                .map(e => `${e.name} (статус: ${e.working_status}, списание: ${e.write_off_status})`)
+                .join(', ');
+              throw new Error(`Оборудование не может быть использовано в занятии: ${names}`);
+            }
 
-          const startTime = lesson.start_time ? lesson.start_time.substring(0, 5) : lesson.start_time;
-          const endTime = lesson.end_time ? lesson.end_time.substring(0, 5) : lesson.end_time;
+            const startTime = lesson.start_time ? lesson.start_time.substring(0, 5) : lesson.start_time;
+            const endTime = lesson.end_time ? lesson.end_time.substring(0, 5) : lesson.end_time;
 
-          // ✅ Уникальные ID — без дублей
-          const uniqueEquipmentIds = getUniqueEquipmentIds(equipments);
+            // ✅ Уникальные ID — без дублей
+            const uniqueEquipmentIds = getUniqueEquipmentIds(equipments);
 
-          for (const equipmentId of uniqueEquipmentIds) {
-            await WorkTime.create({
-              equipment_id: equipmentId,
-              lesson_id: lesson.id,
-              start_time: `${lesson.date} ${startTime}`,
-              end_time: `${lesson.date} ${endTime}`,
-              students_count: lesson.students_count || 0,
-              created_by: ctx.meta.user?.id
+            const recordedItems = await WorkTime.findAll({
+              where: { lesson_id: lesson.id, equipment_id: uniqueEquipmentIds },
+              attributes: ['equipment_id'],
+              transaction
             });
+            const recordedIds = new Set(recordedItems.map(item => item.equipment_id));
+            for (const equipmentId of uniqueEquipmentIds) {
+              if (recordedIds.has(equipmentId)) continue;
+              await WorkTime.create({
+                equipment_id: equipmentId,
+                lesson_id: lesson.id,
+                start_time: `${lesson.date} ${startTime}`,
+                end_time: `${lesson.date} ${endTime}`,
+                students_count: lesson.students_count || 0,
+                created_by: ctx.meta.user?.id
+              }, { transaction });
+            }
           }
-        }
 
-        await lesson.update({
-          status: 'Проведено',
-          updated_by: ctx.meta.user?.id
+          await lesson.update({
+            status: 'Проведено',
+            updated_by: ctx.meta.user?.id
+          }, { transaction });
+          return lesson;
         });
-        return lesson;
       }
     },
 

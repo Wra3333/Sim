@@ -1,5 +1,6 @@
+const { invoke } = require('./setup');
 // tests/equipment.test.js
-const { Equipment, Repair } = require('../src/models');
+const { Equipment, Lesson, Repair } = require('../src/models');
 const equipmentService = require('../src/services/equipment.service');
 
 describe('Equipment Service Tests', () => {
@@ -17,7 +18,7 @@ describe('Equipment Service Tests', () => {
         write_off_status: 'На балансе'
       };
 
-      const result = await equipmentService.actions.create.handler({ params });
+      const result = await invoke(equipmentService.actions.create, { params });
 
       expect(result).toBeDefined();
       expect(result.inventory_number).toBe('TEST-EQ-001');
@@ -26,7 +27,7 @@ describe('Equipment Service Tests', () => {
     });
 
     it('should throw error if inventory_number already exists', async () => {
-      await equipmentService.actions.create.handler({
+      await invoke(equipmentService.actions.create, {
         params: {
           inventory_number: 'TEST-EQ-002',
           inventory_name: 'Первое',
@@ -37,7 +38,7 @@ describe('Equipment Service Tests', () => {
       });
 
       await expect(
-        equipmentService.actions.create.handler({
+        invoke(equipmentService.actions.create, {
           params: {
             inventory_number: 'TEST-EQ-002',
             inventory_name: 'Второе',
@@ -50,7 +51,7 @@ describe('Equipment Service Tests', () => {
     });
 
     it('should validate photo format', async () => {
-      const result = await equipmentService.actions.create.handler({
+      const result = await invoke(equipmentService.actions.create, {
         params: {
           inventory_number: 'TEST-EQ-003',
           inventory_name: 'С фото',
@@ -66,7 +67,7 @@ describe('Equipment Service Tests', () => {
 
     it('should reject invalid photo format', async () => {
       await expect(
-        equipmentService.actions.create.handler({
+        invoke(equipmentService.actions.create, {
           params: {
             inventory_number: 'TEST-EQ-004',
             inventory_name: 'Плохое фото',
@@ -80,7 +81,7 @@ describe('Equipment Service Tests', () => {
     });
 
     it('should set default statuses', async () => {
-      const result = await equipmentService.actions.create.handler({
+      const result = await invoke(equipmentService.actions.create, {
         params: {
           inventory_number: 'TEST-EQ-005',
           inventory_name: 'С значениями по умолчанию',
@@ -126,26 +127,26 @@ describe('Equipment Service Tests', () => {
     });
 
     it('should list all equipment', async () => {
-      const result = await equipmentService.actions.list.handler({ params: {} });
+      const result = await invoke(equipmentService.actions.list, { params: {} });
       expect(result.length).toBeGreaterThanOrEqual(3);
     });
 
     it('should filter by working_status', async () => {
-      const result = await equipmentService.actions.list.handler({
+      const result = await invoke(equipmentService.actions.list, {
         params: { working_status: 'Исправен' }
       });
       expect(result.every(e => e.working_status === 'Исправен')).toBe(true);
     });
 
     it('should filter by write_off_status', async () => {
-      const result = await equipmentService.actions.list.handler({
+      const result = await invoke(equipmentService.actions.list, {
         params: { write_off_status: 'На балансе' }
       });
       expect(result.every(e => e.write_off_status === 'На балансе')).toBe(true);
     });
 
     it('should search by inventory_number', async () => {
-      const result = await equipmentService.actions.list.handler({
+      const result = await invoke(equipmentService.actions.list, {
         params: { search: 'LIST-001' }
       });
       expect(result.length).toBe(1);
@@ -153,7 +154,7 @@ describe('Equipment Service Tests', () => {
     });
 
     it('should search by name', async () => {
-      const result = await equipmentService.actions.list.handler({
+      const result = await invoke(equipmentService.actions.list, {
         params: { search: 'List 2' }
       });
       expect(result.length).toBe(1);
@@ -175,7 +176,7 @@ describe('Equipment Service Tests', () => {
     });
 
     it('should get equipment by id', async () => {
-      const result = await equipmentService.actions.get.handler({
+      const result = await invoke(equipmentService.actions.get, {
         params: { id: testEquipment.id }
       });
 
@@ -186,7 +187,7 @@ describe('Equipment Service Tests', () => {
 
     it('should throw error if equipment not found', async () => {
       await expect(
-        equipmentService.actions.get.handler({
+        invoke(equipmentService.actions.get, {
           params: { id: 99999 }
         })
       ).rejects.toThrow('Оборудование не найдено');
@@ -208,7 +209,7 @@ describe('Equipment Service Tests', () => {
     });
 
     it('should update equipment successfully', async () => {
-      const result = await equipmentService.actions.update.handler({
+      const result = await invoke(equipmentService.actions.update, {
         params: {
           id: testEquipment.id,
           name: 'Обновленное название',
@@ -221,7 +222,7 @@ describe('Equipment Service Tests', () => {
     });
 
     it('should update working_status', async () => {
-      const result = await equipmentService.actions.update.handler({
+      const result = await invoke(equipmentService.actions.update, {
         params: {
           id: testEquipment.id,
           working_status: 'В ремонте'
@@ -241,7 +242,7 @@ describe('Equipment Service Tests', () => {
       });
 
       await expect(
-        equipmentService.actions.update.handler({
+        invoke(equipmentService.actions.update, {
           params: {
             id: testEquipment.id,
             working_status: 'Исправен'
@@ -252,7 +253,7 @@ describe('Equipment Service Tests', () => {
 
     it('should throw error if equipment not found', async () => {
       await expect(
-        equipmentService.actions.update.handler({
+        invoke(equipmentService.actions.update, {
           params: {
             id: 99999,
             name: 'Несуществующий'
@@ -263,7 +264,7 @@ describe('Equipment Service Tests', () => {
   });
 
   describe('DELETE', () => {
-    it('should delete equipment without photo', async () => {
+    it('should archive equipment without deleting it', async () => {
       const equipment = await Equipment.create({
         inventory_number: 'DELETE-001',
         inventory_name: 'Для удаления',
@@ -272,17 +273,18 @@ describe('Equipment Service Tests', () => {
         purchase_basis: 'Тест'
       });
 
-      const result = await equipmentService.actions.delete.handler({
+      const result = await invoke(equipmentService.actions.delete, {
         params: { id: equipment.id }
       });
 
       expect(result.success).toBe(true);
 
-      const deleted = await Equipment.findByPk(equipment.id);
-      expect(deleted).toBeNull();
+      const archived = await Equipment.findByPk(equipment.id);
+      expect(archived.is_archived).toBe(true);
+      expect(archived.archived_at).toBeInstanceOf(Date);
     });
 
-    it('should prevent deletion if has active repairs', async () => {
+    it('should prevent permanent deletion when equipment is used in a lesson', async () => {
       const equipment = await Equipment.create({
         inventory_number: 'DELETE-002',
         inventory_name: 'С заявками',
@@ -291,31 +293,32 @@ describe('Equipment Service Tests', () => {
         purchase_basis: 'Тест'
       });
 
-      await Repair.create({
-        equipment_id: equipment.id,
-        detection_date: new Date(),
-        nature_of_malfunction: 'Тест',
-        detected_by: 'Тестер',
-        is_resolved: false
+      await Lesson.create({
+        title: 'Занятие с оборудованием',
+        students_count: 1,
+        date: '2026-09-20',
+        start_time: '10:00:00',
+        end_time: '11:00:00',
+        equipment_list: [{ equipment_id: equipment.id, quantity: 1 }]
       });
 
       await expect(
-        equipmentService.actions.delete.handler({
+        invoke(equipmentService.actions.deletePermanent, {
           params: { id: equipment.id }
         })
-      ).rejects.toThrow('активных заявок');
+      ).rejects.toThrow('используется в 1 занятиях');
     });
 
     it('should throw error if equipment not found', async () => {
       await expect(
-        equipmentService.actions.delete.handler({
+        invoke(equipmentService.actions.delete, {
           params: { id: 99999 }
         })
       ).rejects.toThrow('Оборудование не найдено');
     });
   });
 
-  describe('VALIDATE STATUS', () => {
+  describe('ARCHIVE PROBLEMATIC EQUIPMENT', () => {
     beforeEach(async () => {
       await Equipment.bulkCreate([
         {
@@ -345,19 +348,12 @@ describe('Equipment Service Tests', () => {
       ]);
     });
 
-    it('should return invalid equipment', async () => {
-      const all = await Equipment.findAll();
-      const ids = all.map(e => e.id);
+    it('should archive only problematic equipment', async () => {
+      const result = await invoke(equipmentService.actions.archiveProblematics, { params: {} });
+      const items = await Equipment.findAll({ order: [['inventory_number', 'ASC']] });
 
-      const result = await equipmentService.actions.validateStatus.handler({
-        params: { ids }
-      });
-
-      expect(result.length).toBe(2);
-      expect(result.every(e => 
-        e.working_status === 'В ремонте' || 
-        e.working_status === 'Требует ремонта'
-      )).toBe(true);
+      expect(result.archivedCount).toBe(2);
+      expect(items.map(item => item.is_archived)).toEqual([false, true, true]);
     });
   });
 });

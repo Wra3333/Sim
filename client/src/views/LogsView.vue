@@ -628,6 +628,7 @@ const formatParamKey = (key) => {
     safetyCopy: 'Копия перед восстановлением',
     enabled: 'Расписание включено',
     time: 'Время резервного копирования',
+    intervalDays: 'Интервал копирования, дней',
     tags: 'Метатеги',
     deletedCount: 'Удалено записей',
     file_id: 'ID файла',

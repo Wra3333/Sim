@@ -14,7 +14,7 @@ if (!config.database.includes('test')) {
 console.log(`Используется тестовая БД: ${config.database}`);
 
 beforeAll(async () => {
-  await sequelize.sync({ force: true });
+  await sequelize.sync();
   console.log('Test database synchronized');
 });
 
@@ -32,6 +32,7 @@ afterAll(async () => {
 });
 
 module.exports = {
+  invoke: (action, ctx) => action.handler({ meta: {}, ...ctx }),
   sequelize,
   Equipment,
   Repair,

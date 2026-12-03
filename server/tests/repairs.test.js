@@ -1,3 +1,4 @@
+const { invoke } = require('./setup');
 // tests/repairs.test.js - ИСПРАВЛЕННЫЙ
 const { Repair, Equipment } = require('../src/models');
 const repairsService = require('../src/services/repairs.service');
@@ -39,13 +40,14 @@ describe('Repairs Service Tests', () => {
     it('should create repair request', async () => {
       const params = {
         equipment_ids: [testEquipmentId],
+        working_status: 'В ремонте',
         detection_date: '2026-09-01T10:00:00',
         nature_of_malfunction: 'Не включается',
         detected_by: 'Техник Иванов',
         repair_possibility: 'Самостоятельно'
       };
 
-      const result = await repairsService.actions.create.handler({ params });
+      const result = await invoke(repairsService.actions.create, { params });
 
       expect(result.success).toBe(true);
       expect(result.repairs.length).toBe(1);
@@ -63,7 +65,7 @@ describe('Repairs Service Tests', () => {
         detected_by: 'Техник Петров'
       };
 
-      const result = await repairsService.actions.create.handler({ params });
+      const result = await invoke(repairsService.actions.create, { params });
 
       expect(result.success).toBe(true);
       expect(result.repairs.length).toBe(2);
@@ -78,7 +80,7 @@ describe('Repairs Service Tests', () => {
       };
 
       await expect(
-        repairsService.actions.create.handler({ params })
+        invoke(repairsService.actions.create, { params })
       ).rejects.toThrow('Оборудование не найдено');
     });
 
@@ -101,7 +103,7 @@ describe('Repairs Service Tests', () => {
       };
 
       await expect(
-        repairsService.actions.create.handler({ params })
+        invoke(repairsService.actions.create, { params })
       ).rejects.toThrow('Оборудование списано');
     });
   });
@@ -109,7 +111,7 @@ describe('Repairs Service Tests', () => {
   describe('LIST', () => {
     beforeEach(async () => {
       // Создаем заявки через сервис, чтобы прошла валидация
-      await repairsService.actions.create.handler({
+      await invoke(repairsService.actions.create, {
         params: {
           equipment_ids: [testEquipmentId],
           detection_date: new Date().toISOString().slice(0, 16),
@@ -117,7 +119,7 @@ describe('Repairs Service Tests', () => {
           detected_by: 'Тестер'
         }
       });
-      await repairsService.actions.create.handler({
+      await invoke(repairsService.actions.create, {
         params: {
           equipment_ids: [testEquipmentId2],
           detection_date: new Date().toISOString().slice(0, 16),
@@ -128,19 +130,19 @@ describe('Repairs Service Tests', () => {
     });
 
     it('should list all repairs', async () => {
-      const result = await repairsService.actions.list.handler({ params: {} });
+      const result = await invoke(repairsService.actions.list, { params: {} });
       expect(result.length).toBeGreaterThanOrEqual(2);
     });
 
     it('should filter by equipment_id', async () => {
-      const result = await repairsService.actions.list.handler({
+      const result = await invoke(repairsService.actions.list, {
         params: { equipment_id: testEquipmentId }
       });
       expect(result.every(r => r.equipment_id === testEquipmentId)).toBe(true);
     });
 
     it('should filter by is_resolved', async () => {
-      const result = await repairsService.actions.list.handler({
+      const result = await invoke(repairsService.actions.list, {
         params: { is_resolved: false }
       });
       expect(result.every(r => r.is_resolved === false)).toBe(true);
@@ -150,7 +152,7 @@ describe('Repairs Service Tests', () => {
   describe('GET BY EQUIPMENT', () => {
     it('should get repairs by equipment id', async () => {
       // Создаем заявку
-      await repairsService.actions.create.handler({
+      await invoke(repairsService.actions.create, {
         params: {
           equipment_ids: [testEquipmentId],
           detection_date: new Date().toISOString().slice(0, 16),
@@ -159,7 +161,7 @@ describe('Repairs Service Tests', () => {
         }
       });
 
-      const result = await repairsService.actions.getByEquipment.handler({
+      const result = await invoke(repairsService.actions.getByEquipment, {
         params: { equipmentId: testEquipmentId }
       });
 
@@ -169,7 +171,7 @@ describe('Repairs Service Tests', () => {
 
     it('should throw error if equipment not found', async () => {
       await expect(
-        repairsService.actions.getByEquipment.handler({
+        invoke(repairsService.actions.getByEquipment, {
           params: { equipmentId: 99999 }
         })
       ).rejects.toThrow('Оборудование не найдено');
@@ -180,7 +182,7 @@ describe('Repairs Service Tests', () => {
     let repairToUpdate;
 
     beforeEach(async () => {
-      const result = await repairsService.actions.create.handler({
+      const result = await invoke(repairsService.actions.create, {
         params: {
           equipment_ids: [testEquipmentId],
           detection_date: '2026-09-03T10:00:00',
@@ -192,7 +194,7 @@ describe('Repairs Service Tests', () => {
     });
 
     it('should update repair request', async () => {
-      const result = await repairsService.actions.update.handler({
+      const result = await invoke(repairsService.actions.update, {
         params: {
           id: repairToUpdate.id,
           nature_of_malfunction: 'Обновленное описание неисправности'
@@ -203,7 +205,7 @@ describe('Repairs Service Tests', () => {
     });
 
     it('should prevent updating closed repair', async () => {
-      await repairsService.actions.resolve.handler({
+      await invoke(repairsService.actions.resolve, {
         params: {
           id: repairToUpdate.id,
           resolved_by: 'Техник Иванов',
@@ -212,13 +214,13 @@ describe('Repairs Service Tests', () => {
       });
 
       await expect(
-        repairsService.actions.update.handler({
+        invoke(repairsService.actions.update, {
           params: {
             id: repairToUpdate.id,
             nature_of_malfunction: 'Попытка обновить закрытую'
           }
         })
-      ).rejects.toThrow('Нельзя редактировать закрытую заявку');
+      ).rejects.toThrow('Заявка недоступна для редактирования');
     });
   });
 
@@ -226,7 +228,7 @@ describe('Repairs Service Tests', () => {
     let repairToResolve;
 
     beforeEach(async () => {
-      const result = await repairsService.actions.create.handler({
+      const result = await invoke(repairsService.actions.create, {
         params: {
           equipment_ids: [testEquipmentId],
           detection_date: '2026-09-04T10:00:00',
@@ -238,7 +240,7 @@ describe('Repairs Service Tests', () => {
     });
 
     it('should resolve repair as "resolved"', async () => {
-      const result = await repairsService.actions.resolve.handler({
+      const result = await invoke(repairsService.actions.resolve, {
         params: {
           id: repairToResolve.id,
           resolved_by: 'Техник Сидоров',
@@ -254,11 +256,12 @@ describe('Repairs Service Tests', () => {
     });
 
     it('should resolve repair as "needs_repair"', async () => {
-      const result = await repairsService.actions.resolve.handler({
+      const result = await invoke(repairsService.actions.resolve, {
         params: {
           id: repairToResolve.id,
           resolved_by: 'Техник Сидоров',
           resolution_status: 'needs_repair',
+          working_status: 'Требует ремонта',
           repair_notes: 'Требуется замена детали'
         }
       });
@@ -270,7 +273,7 @@ describe('Repairs Service Tests', () => {
     });
 
     it('should resolve repair as "impossible" and write off equipment', async () => {
-      const result = await repairsService.actions.resolve.handler({
+      const result = await invoke(repairsService.actions.resolve, {
         params: {
           id: repairToResolve.id,
           resolved_by: 'Техник Сидоров',
@@ -284,11 +287,11 @@ describe('Repairs Service Tests', () => {
 
       const equipment = await Equipment.findByPk(testEquipmentId);
       expect(equipment.working_status).toBe('Требует ремонта');
-      expect(equipment.write_off_status).toBe('Списан');
+      expect(equipment.write_off_status).toBe('На списание');
     });
 
     it('should throw error if repair already resolved', async () => {
-      await repairsService.actions.resolve.handler({
+      await invoke(repairsService.actions.resolve, {
         params: {
           id: repairToResolve.id,
           resolved_by: 'Техник Сидоров',
@@ -297,7 +300,7 @@ describe('Repairs Service Tests', () => {
       });
 
       await expect(
-        repairsService.actions.resolve.handler({
+        invoke(repairsService.actions.resolve, {
           params: {
             id: repairToResolve.id,
             resolved_by: 'Техник Сидоров',
@@ -309,29 +312,31 @@ describe('Repairs Service Tests', () => {
   });
 
   describe('DELETE', () => {
-    it('should delete active repair and restore equipment status', async () => {
-      const result = await repairsService.actions.create.handler({
+    it('should delete an active repair and preserve equipment status', async () => {
+      const result = await invoke(repairsService.actions.create, {
         params: {
           equipment_ids: [testEquipmentId],
           detection_date: '2026-09-05T10:00:00',
+          working_status: 'В ремонте',
           nature_of_malfunction: 'Для удаления',
           detected_by: 'Техник Тестов'
         }
       });
       const repair = result.repairs[0];
 
-      const deleteResult = await repairsService.actions.delete.handler({
-        params: { id: repair.id }
+      const deleteResult = await invoke(repairsService.actions.delete, {
+        params: { id: repair.id },
+        meta: { user: { role: 'technician' } }
       });
 
       expect(deleteResult.success).toBe(true);
-
+      expect(await Repair.findByPk(repair.id)).toBeNull();
       const equipment = await Equipment.findByPk(testEquipmentId);
-      expect(equipment.working_status).toBe('Исправен');
+      expect(equipment.working_status).toBe('В ремонте');
     });
 
-    it('should prevent deleting resolved repair', async () => {
-      const result = await repairsService.actions.create.handler({
+    it('should prevent a lab assistant from deleting a resolved repair', async () => {
+      const result = await invoke(repairsService.actions.create, {
         params: {
           equipment_ids: [testEquipmentId],
           detection_date: '2026-09-06T10:00:00',
@@ -341,7 +346,7 @@ describe('Repairs Service Tests', () => {
       });
       const repair = result.repairs[0];
 
-      await repairsService.actions.resolve.handler({
+      await invoke(repairsService.actions.resolve, {
         params: {
           id: repair.id,
           resolved_by: 'Техник Тестов',
@@ -350,10 +355,11 @@ describe('Repairs Service Tests', () => {
       });
 
       await expect(
-        repairsService.actions.delete.handler({
-          params: { id: repair.id }
+        invoke(repairsService.actions.delete, {
+          params: { id: repair.id },
+          meta: { user: { role: 'lab_assistant' } }
         })
-      ).rejects.toThrow('Нельзя удалить закрытую заявку');
+      ).rejects.toThrow('Закрытую заявку может удалить только администратор или техник');
     });
   });
 });

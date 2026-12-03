@@ -22,7 +22,7 @@ try {
 
 async function createTestDatabase() {
   // Проверяем, что это тестовая среда
-  if (process.env.NODE_ENV !== 'test') {
+  if (process.env.NODE_ENV !== 'test' || !config.database.includes('test')) {
     console.error('ЭТОТ СКРИПТ ТОЛЬКО ДЛЯ ТЕСТОВОЙ СРЕДЫ!');
     console.error('   Запустите: npm run test:setup');
     process.exit(1);
@@ -47,19 +47,18 @@ async function createTestDatabase() {
     );
 
     if (res.rows.length > 0) {
-      console.log(`ℹ️ Тестовая БД уже существует, удаляем...`);
-      await client.query(`DROP DATABASE IF EXISTS ${config.database}`);
+      console.log('Тестовая БД уже существует');
+    } else {
+      const identifier = '"' + config.database.replace(/"/g, '""') + '"';
+      await client.query('CREATE DATABASE ' + identifier);
+      console.log('Тестовая БД создана');
     }
-
-    // Создаем новую БД
-    await client.query(`CREATE DATABASE ${config.database}`);
-    console.log(`Тестовая БД "${config.database}" создана!`);
     console.log(`📝 Используйте ее для запуска тестов: npm test`);
   } catch (error) {
     console.error('Ошибка создания БД:', error.message);
     console.error('   Проверьте:');
     console.error('   - Запущен ли PostgreSQL?');
-    console.error(`   - Правильный ли пароль в .env? (DB_PASSWORD=${config.password})`);
+    console.error(`   - Правильный ли пароль в .env? (DB_PASSWORD)`);
     console.error(`   - Правильный ли хост? (DB_HOST=${config.host})`);
     process.exit(1);
   } finally {

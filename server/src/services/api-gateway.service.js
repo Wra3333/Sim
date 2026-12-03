@@ -1,8 +1,8 @@
 const requestInfo = require('../middlewares/request-info');
 const AuthorizeMixin = require('../mixins/authorize.mixin');
 const ApiGateway = require('moleculer-web');
-const path = require('path');
-const fs = require('fs');
+const serveUpload = require('../middlewares/serve-upload');
+const sequelize = require('../config/database');
 const authenticateUser = require('../middlewares/authenticate-user');
 
 // ✅ ИМПОРТИРУЕМ МИДЛВЭРЫ
@@ -30,6 +30,11 @@ module.exports = {
     },
 
     routes: [
+      {
+        path: '/api/health',
+        authentication: false,
+        aliases: { 'GET /': 'api-gateway.health' }
+      },
       // ============================================
       // ПУБЛИЧНЫЙ API (без авторизации)
       // ============================================
@@ -207,64 +212,24 @@ module.exports = {
         path: '/uploads',
         cors: true,
         authentication: false,
-        use: [
-          (req, res, next) => {
-            if (req.url) {
-              try {
-                req.url = decodeURIComponent(req.url);
-              } catch (e) {}
-            }
-            next();
-          },
-          (req, res) => {
-            const uploadDir = path.join(__dirname, '../../uploads');
-            let fileName = req.url;
-            if (fileName.startsWith('/')) {
-              fileName = fileName.slice(1);
-            }
-
-            const filePath = path.join(uploadDir, fileName);
-
-            console.log('📁 [uploads] Запрос файла:', fileName);
-            console.log('📁 [uploads] Полный путь:', filePath);
-
-            if (fs.existsSync(filePath)) {
-              const ext = path.extname(filePath).toLowerCase();
-              const mimeTypes = {
-                '.png': 'image/png',
-                '.jpg': 'image/jpeg',
-                '.jpeg': 'image/jpeg',
-                '.gif': 'image/gif',
-                '.webp': 'image/webp',
-                '.svg': 'image/svg+xml',
-                '.pdf': 'application/pdf',
-                '.doc': 'application/msword',
-                '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-                '.xls': 'application/vnd.ms-excel',
-                '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-                '.txt': 'text/plain',
-                '.zip': 'application/zip',
-                '.rar': 'application/x-rar-compressed'
-              };
-              console.log('✅ [uploads] Файл найден, отправляем');
-              res.writeHead(200, {
-                'Content-Type': mimeTypes[ext] || 'application/octet-stream',
-                'Access-Control-Allow-Origin': '*',
-                'Cache-Control': 'public, max-age=31536000'
-              });
-              fs.createReadStream(filePath).pipe(res);
-            } else {
-              console.error('❌ [uploads] Файл НЕ НАЙДЕН:', filePath);
-              res.writeHead(404, {
-                'Content-Type': 'application/json',
-                'Access-Control-Allow-Origin': '*'
-              });
-              res.end(JSON.stringify({ error: 'Файл не найден' }));
-            }
-          }
-        ]
+        use: [serveUpload]
       }
     ]
+  },
+
+  actions: {
+    health: {
+      async handler(ctx) {
+        ctx.meta.$responseHeaders = { 'Cache-Control': 'no-store' };
+        try {
+          await sequelize.authenticate();
+          return { status: 'ok' };
+        } catch {
+          ctx.meta.$statusCode = 503;
+          return { status: 'unavailable' };
+        }
+      }
+    }
   },
 
   methods: {

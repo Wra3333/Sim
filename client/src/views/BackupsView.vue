@@ -1,17 +1,24 @@
 <template>
   <section class="backup-panel">
     <h2>Резервные копии</h2>
-    <p>Сохраните базу данных симуляционного центра в формате PostgreSQL (.dump). Вложения из каталога загрузок хранятся отдельно.</p>
+    <p>Сохраните базу данных симуляционного центра в формате PostgreSQL (.dump). При скачивании ZIP можно добавить текущие файлы из каталога загрузок.</p>
     <p><strong>Последняя доступная копия на сервере</strong><br>{{ lastBackup }}</p>
     <form v-if="schedule" class="backup-schedule mb-3" @submit.prevent="saveSchedule">
-      <label><input v-model="schedule.enabled" type="checkbox" /> Ежедневное копирование на сервере</label>
+      <label><input v-model="schedule.enabled" type="checkbox" /> Автоматическое копирование на сервере</label>
       <label>Время ({{ schedule.timeZone }}) <input v-model="schedule.time" type="time" class="form-control" required /></label>
+      <label>Интервал в днях
+        <input v-model.number="schedule.intervalDays" type="number" min="1" max="365" step="1" class="form-control" required />
+      </label>
       <button type="submit" class="btn btn-outline-primary" :disabled="saving">Сохранить расписание</button>
     </form>
     <div class="backup-actions">
       <button type="button" class="btn btn-primary" :disabled="busy" @click="createBackup">Создать на сервере</button>
       <button type="button" class="btn btn-outline-primary" :disabled="busy || !schedule?.lastBackupAt" @click="download()">Скачать последнюю</button>
     </div>
+    <label class="mt-3">
+      <input v-model="includeUploads" type="checkbox" :disabled="busy" />
+      Включить фотографии, инструкции и другие вложения в ZIP при скачивании
+    </label>
     <p v-if="status" role="status" class="mt-3">{{ status }}</p>
     <h3 class="mt-4">История резервных копий</h3>
     <p v-if="schedule && !history.length">На сервере пока нет копий.</p>
@@ -53,6 +60,7 @@ const busy = ref(false);
 const status = ref('');
 const schedule = ref(null);
 const saving = ref(false);
+const includeUploads = ref(false);
 const history = ref([]);
 const pending = ref(null);
 const showConfirmation = ref(false);
@@ -125,8 +133,8 @@ onUnmounted(() => clearInterval(statusTimer));
 async function saveSchedule() {
   saving.value = true;
   try {
-    const { enabled, time } = schedule.value;
-    await api.put('/backups/schedule', { enabled, time });
+    const { enabled, time, intervalDays } = schedule.value;
+    await api.put('/backups/schedule', { enabled, time, intervalDays });
     status.value = 'Расписание сохранено.';
   } catch (error) {
     status.value = error.response?.data?.message || 'Не удалось сохранить расписание.';
@@ -154,18 +162,24 @@ async function download(archive) {
   if (busy.value) return;
   busy.value = true;
   status.value = '';
-  const name = archive?.name || 'simulation-center-' + new Date().toISOString().replace(/[:.]/g, '-') + '.dump';
+  const dumpName = archive?.name || 'simulation-center-' + new Date().toISOString().replace(/[:.]/g, '-') + '.dump';
+  const withFiles = includeUploads.value;
+  const name = withFiles ? dumpName.replace(/\.dump$/, '-with-files.zip') : dumpName;
   try {
     const handle = window.showSaveFilePicker && await window.showSaveFilePicker({
       suggestedName: name, startIn: 'desktop',
-      types: [{ description: 'Архив PostgreSQL', accept: { 'application/octet-stream': ['.dump'] } }]
+      types: [withFiles
+        ? { description: 'ZIP с базой и файлами', accept: { 'application/zip': ['.zip'] } }
+        : { description: 'Архив PostgreSQL', accept: { 'application/octet-stream': ['.dump'] } }]
     });
     const url = archive ? '/backups/' + encodeURIComponent(archive.name) + '/download' : '/backups/latest';
-    const { data } = await api.post(url, {}, { responseType: 'blob', timeout: 0 });
+    const responseOptions = handle
+      ? { adapter: 'fetch', responseType: 'stream', timeout: 0 }
+      : { responseType: 'blob', timeout: 0 };
+    const { data } = await api.post(url, { includeUploads: withFiles }, responseOptions);
     if (handle) {
       const output = await handle.createWritable();
-      await output.write(data);
-      await output.close();
+      await data.pipeTo(output);
       status.value = 'Резервная копия сохранена.';
     } else {
       const url = URL.createObjectURL(data);
@@ -179,8 +193,9 @@ async function download(archive) {
   } catch (error) {
     if (error.name !== 'AbortError') {
       status.value = 'Не удалось сохранить резервную копию.';
-      if (error.response?.data instanceof Blob) {
-        try { status.value = JSON.parse(await error.response.data.text()).message || status.value; } catch {}
+      const body = error.response?.data;
+      if (body) {
+        try { status.value = (await new Response(body).json()).message || status.value; } catch {}
       }
     }
   } finally { busy.value = false; }

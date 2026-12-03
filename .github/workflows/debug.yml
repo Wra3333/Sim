@@ -1,16 +1,30 @@
-name: Debug Secrets
+name: Check deployment settings
 
 on:
   workflow_dispatch:
 
+permissions: {}
+
 jobs:
-  debug:
+  check:
     runs-on: ubuntu-latest
     steps:
-      - name: Show secrets shape
+      - name: Verify that required secrets are set
+        shell: bash
+        env:
+          APP_DIR: ${{ secrets.APP_DIR }}
+          SERVER_IP: ${{ secrets.SERVER_IP }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
         run: |
-          echo "APP_DIR: [${{ secrets.APP_DIR }}]"
-          echo "SERVER_IP: [${{ secrets.SERVER_IP }}]"
-          echo "SERVER_USER: [${{ secrets.SERVER_USER }}]"
-          echo "SSH key first line: $(echo '${{ secrets.SSH_PRIVATE_KEY }}' | head -1)"
-          echo "SSH key chars: $(echo '${{ secrets.SSH_PRIVATE_KEY }}' | wc -c)"
+          missing=0
+          for name in APP_DIR SERVER_IP SERVER_USER SSH_PRIVATE_KEY; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Secret ${name} is missing"
+              missing=1
+            fi
+          done
+          if [[ "$missing" == 0 ]]; then
+            echo "All required deployment secrets are set."
+          fi
+          exit "$missing"

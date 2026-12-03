@@ -11,7 +11,7 @@ module.exports = {
   testTimeout: 10000,
   collectCoverage: true,
   coverageDirectory: 'coverage',
-  coverageReporters: ['text', 'lcov', 'html'],
+  coverageReporters: ['text', 'lcov', 'html', 'json-summary'],
   collectCoverageFrom: [
     'src/services/*.js',
     'src/models/*.js',

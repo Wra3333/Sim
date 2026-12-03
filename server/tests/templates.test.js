@@ -1,3 +1,4 @@
+const { invoke } = require('./setup');
 // tests/templates.test.js - ИСПРАВЛЕННЫЙ
 const { Template, Lesson, Equipment } = require('../src/models');
 const templatesService = require('../src/services/templates.service');
@@ -41,7 +42,7 @@ describe('Templates Service Tests', () => {
         equipment_list: [{ equipment_id: testEquipmentId, quantity: 1 }]
       };
 
-      const result = await templatesService.actions.create.handler({ params });
+      const result = await invoke(templatesService.actions.create, { params });
 
       expect(result).toBeDefined();
       expect(result.title).toBe('Шаблон урока физики');
@@ -67,7 +68,7 @@ describe('Templates Service Tests', () => {
       };
 
       await expect(
-        templatesService.actions.create.handler({ params })
+        invoke(templatesService.actions.create, { params })
       ).rejects.toThrow('Оборудование не может быть использовано');
     });
 
@@ -79,7 +80,7 @@ describe('Templates Service Tests', () => {
         equipment_list: []
       };
 
-      const result = await templatesService.actions.create.handler({ params });
+      const result = await invoke(templatesService.actions.create, { params });
 
       expect(result.equipment_list).toEqual([]);
     });
@@ -110,12 +111,12 @@ describe('Templates Service Tests', () => {
     });
 
     it('should list all templates', async () => {
-      const result = await templatesService.actions.list.handler({ params: {} });
+      const result = await invoke(templatesService.actions.list, { params: {} });
       expect(result.length).toBeGreaterThanOrEqual(3);
     });
 
     it('should filter by is_active', async () => {
-      const result = await templatesService.actions.list.handler({
+      const result = await invoke(templatesService.actions.list, {
         params: { is_active: true }
       });
       expect(result.every(t => t.is_active === true)).toBe(true);
@@ -135,7 +136,7 @@ describe('Templates Service Tests', () => {
     });
 
     it('should get template by id', async () => {
-      const result = await templatesService.actions.get.handler({
+      const result = await invoke(templatesService.actions.get, {
         params: { id: testTemplate.id }
       });
 
@@ -146,7 +147,7 @@ describe('Templates Service Tests', () => {
 
     it('should throw error if template not found', async () => {
       await expect(
-        templatesService.actions.get.handler({
+        invoke(templatesService.actions.get, {
           params: { id: 99999 }
         })
       ).rejects.toThrow('Шаблон не найден');
@@ -167,7 +168,7 @@ describe('Templates Service Tests', () => {
     });
 
     it('should update template successfully', async () => {
-      const result = await templatesService.actions.update.handler({
+      const result = await invoke(templatesService.actions.update, {
         params: {
           id: testTemplate.id,
           title: 'Обновленный шаблон',
@@ -209,7 +210,7 @@ describe('Templates Service Tests', () => {
         status: 'Запланировано'
       });
 
-      const result = await templatesService.actions.update.handler({
+      const result = await invoke(templatesService.actions.update, {
         params: {
           id: template.id,
           equipment_list: [{ equipment_id: equipment.id, quantity: 2 }]
@@ -237,7 +238,7 @@ describe('Templates Service Tests', () => {
     });
 
     it('should add equipment to template', async () => {
-      const result = await templatesService.actions.addEquipment.handler({
+      const result = await invoke(templatesService.actions.addEquipment, {
         params: {
           id: testTemplateId,
           equipment_id: newEquipmentId,
@@ -252,7 +253,7 @@ describe('Templates Service Tests', () => {
     });
 
     it('should update quantity if equipment already exists', async () => {
-      const result = await templatesService.actions.addEquipment.handler({
+      const result = await invoke(templatesService.actions.addEquipment, {
         params: {
           id: testTemplateId,
           equipment_id: newEquipmentId,
@@ -267,7 +268,7 @@ describe('Templates Service Tests', () => {
 
     it('should throw error if equipment not found', async () => {
       await expect(
-        templatesService.actions.addEquipment.handler({
+        invoke(templatesService.actions.addEquipment, {
           params: {
             id: testTemplateId,
             equipment_id: 99999,
@@ -280,7 +281,7 @@ describe('Templates Service Tests', () => {
 
   describe('REMOVE EQUIPMENT', () => {
     it('should remove equipment from template', async () => {
-      const result = await templatesService.actions.removeEquipment.handler({
+      const result = await invoke(templatesService.actions.removeEquipment, {
         params: {
           id: testTemplateId,
           equipment_id: testEquipmentId
@@ -342,16 +343,16 @@ describe('Templates Service Tests', () => {
         working_status: 'Исправен'
       });
 
-      await templatesService.actions.update.handler({
+      await invoke(templatesService.actions.update, {
         params: {
           id: syncTemplateId,
           equipment_list: [{ equipment_id: equipment.id, quantity: 2 }]
         }
       });
 
-      const result = await templatesService.actions.syncLessons.handler({
+      const result = await invoke(templatesService.actions.syncLessons, {
         params: {
-          templateId: syncTemplateId
+          id: syncTemplateId
         }
       });
 
@@ -378,9 +379,9 @@ describe('Templates Service Tests', () => {
         return;
       }
 
-      const result = await templatesService.actions.syncLessons.handler({
+      const result = await invoke(templatesService.actions.syncLessons, {
         params: {
-          templateId: syncTemplateId,
+          id: syncTemplateId,
           lessonIds: [lessons[0].id]
         }
       });
@@ -409,7 +410,7 @@ describe('Templates Service Tests', () => {
         status: 'Запланировано'
       });
 
-      const result = await templatesService.actions.delete.handler({
+      const result = await invoke(templatesService.actions.delete, {
         params: { id: template.id }
       });
 

@@ -12,6 +12,7 @@
     "test:setup": "cross-env NODE_ENV=test node scripts/create-test-db.js"
   },
   "dependencies": {
+    "archiver": "5.3.2",
     "bcryptjs": "^3.0.3",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",

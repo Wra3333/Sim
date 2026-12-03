@@ -1,3 +1,4 @@
+const { invoke } = require('./setup');
 // tests/lessons.test.js
 const { Lesson, Template, Equipment, WorkTime } = require('../src/models');
 const lessonsService = require('../src/services/lessons.service');
@@ -42,7 +43,7 @@ describe('Lessons Service Tests', () => {
         equipment_list: [{ equipment_id: testEquipmentId, quantity: 1 }]
       };
 
-      const result = await lessonsService.actions.create.handler({ params });
+      const result = await invoke(lessonsService.actions.create, { params });
 
       expect(result).toBeDefined();
       expect(result.title).toBe('Введение в программирование');
@@ -62,7 +63,7 @@ describe('Lessons Service Tests', () => {
       };
 
       await expect(
-        lessonsService.actions.create.handler({ params })
+        invoke(lessonsService.actions.create, { params })
       ).rejects.toThrow('Время начала не может быть позже');
     });
 
@@ -80,7 +81,7 @@ describe('Lessons Service Tests', () => {
       };
 
       await expect(
-        lessonsService.actions.create.handler({ params })
+        invoke(lessonsService.actions.create, { params })
       ).rejects.toThrow('Шаблон не найден');
     });
 
@@ -105,7 +106,7 @@ describe('Lessons Service Tests', () => {
       };
 
       await expect(
-        lessonsService.actions.create.handler({ params })
+        invoke(lessonsService.actions.create, { params })
       ).rejects.toThrow('Шаблон неактивен');
     });
 
@@ -131,7 +132,7 @@ describe('Lessons Service Tests', () => {
       };
 
       await expect(
-        lessonsService.actions.create.handler({ params })
+        invoke(lessonsService.actions.create, { params })
       ).rejects.toThrow('Оборудование не может быть использовано');
     });
 
@@ -158,7 +159,7 @@ describe('Lessons Service Tests', () => {
         equipment_list: [{ equipment_id: equipment.id, quantity: 1 }]
       };
 
-      const result = await lessonsService.actions.create.handler({ params });
+      const result = await invoke(lessonsService.actions.create, { params });
 
       expect(result.status).toBe('Проведено');
       
@@ -207,26 +208,26 @@ describe('Lessons Service Tests', () => {
     });
 
     it('should list all lessons', async () => {
-      const result = await lessonsService.actions.list.handler({ params: {} });
+      const result = await invoke(lessonsService.actions.list, { params: {} });
       expect(result.length).toBeGreaterThanOrEqual(3);
     });
 
     it('should filter by status', async () => {
-      const result = await lessonsService.actions.list.handler({
+      const result = await invoke(lessonsService.actions.list, {
         params: { status: 'Проведено' }
       });
       expect(result.every(l => l.status === 'Проведено')).toBe(true);
     });
 
     it('should filter by group', async () => {
-      const result = await lessonsService.actions.list.handler({
+      const result = await invoke(lessonsService.actions.list, {
         params: { group: 'Группа A' }
       });
       expect(result.every(l => l.group === 'Группа A')).toBe(true);
     });
 
     it('should filter by teacher', async () => {
-      const result = await lessonsService.actions.list.handler({
+      const result = await invoke(lessonsService.actions.list, {
         params: { teacher: 'Учитель 1' }
       });
       expect(result.every(l => l.teacher === 'Учитель 1')).toBe(true);
@@ -250,7 +251,7 @@ describe('Lessons Service Tests', () => {
     });
 
     it('should get lesson by id', async () => {
-      const result = await lessonsService.actions.get.handler({
+      const result = await invoke(lessonsService.actions.get, {
         params: { id: testLesson.id }
       });
 
@@ -261,7 +262,7 @@ describe('Lessons Service Tests', () => {
 
     it('should throw error if lesson not found', async () => {
       await expect(
-        lessonsService.actions.get.handler({
+        invoke(lessonsService.actions.get, {
           params: { id: 99999 }
         })
       ).rejects.toThrow('Занятие не найдено');
@@ -286,7 +287,7 @@ describe('Lessons Service Tests', () => {
     });
 
     it('should update lesson successfully', async () => {
-      const result = await lessonsService.actions.update.handler({
+      const result = await invoke(lessonsService.actions.update, {
         params: {
           id: testLesson.id,
           title: 'Обновленное занятие',
@@ -321,7 +322,7 @@ describe('Lessons Service Tests', () => {
         equipment_list: [{ equipment_id: equipment.id, quantity: 1 }]
       });
 
-      const result = await lessonsService.actions.update.handler({
+      const result = await invoke(lessonsService.actions.update, {
         params: {
           id: lesson.id,
           status: 'Проведено'
@@ -360,7 +361,7 @@ describe('Lessons Service Tests', () => {
       });
 
       // Сначала проводим занятие
-      await lessonsService.actions.update.handler({
+      await invoke(lessonsService.actions.update, {
         params: {
           id: lesson.id,
           status: 'Проведено'
@@ -368,7 +369,7 @@ describe('Lessons Service Tests', () => {
       });
 
       // Затем меняем обратно
-      const result = await lessonsService.actions.update.handler({
+      const result = await invoke(lessonsService.actions.update, {
         params: {
           id: lesson.id,
           status: 'Запланировано'
@@ -407,7 +408,7 @@ describe('Lessons Service Tests', () => {
       });
 
       // Сначала проводим занятие
-      await lessonsService.actions.update.handler({
+      await invoke(lessonsService.actions.update, {
         params: {
           id: lesson.id,
           status: 'Проведено'
@@ -415,7 +416,7 @@ describe('Lessons Service Tests', () => {
       });
 
       // Затем отменяем
-      const result = await lessonsService.actions.update.handler({
+      const result = await invoke(lessonsService.actions.update, {
         params: {
           id: lesson.id,
           status: 'Отменено'
@@ -432,7 +433,7 @@ describe('Lessons Service Tests', () => {
   });
 
   describe('COMPLETE', () => {
-    it('should complete lesson and create WorkTime', async () => {
+    it('should roll back a failed completion and create WorkTime once on concurrent retry', async () => {
       // Создаем оборудование
       const equipment = await Equipment.create({
         inventory_number: 'LESSON-COMPLETE-001',
@@ -455,11 +456,24 @@ describe('Lessons Service Tests', () => {
         equipment_list: [{ equipment_id: equipment.id, quantity: 2 }]
       });
 
-      const result = await lessonsService.actions.complete.handler({
-        params: { id: lesson.id }
-      });
+      const complete = () => invoke(lessonsService.actions.complete, { params: { id: lesson.id } });
+      const update = jest.spyOn(Lesson.prototype, 'update').mockRejectedValueOnce(new Error('Test update failure'));
+      try {
+        await expect(complete()).rejects.toThrow('Test update failure');
+      } finally {
+        update.mockRestore();
+      }
+      expect(await WorkTime.count({ where: { lesson_id: lesson.id } })).toBe(0);
+      expect((await Lesson.findByPk(lesson.id)).status).toBe('Запланировано');
 
-      expect(result.status).toBe('Проведено');
+      const results = await Promise.allSettled([complete(), complete()]);
+      const successful = results.filter(result => result.status === 'fulfilled');
+      const rejected = results.filter(result => result.status === 'rejected');
+
+      expect(successful).toHaveLength(1);
+      expect(successful[0].value.status).toBe('Проведено');
+      expect(rejected).toHaveLength(1);
+      expect(rejected[0].reason.message).toBe('Занятие уже проведено');
       
       const workTimes = await WorkTime.findAll({
         where: { lesson_id: lesson.id }
@@ -480,7 +494,7 @@ describe('Lessons Service Tests', () => {
       });
 
       await expect(
-        lessonsService.actions.complete.handler({
+        invoke(lessonsService.actions.complete, {
           params: { id: lesson.id }
         })
       ).rejects.toThrow('Занятие уже проведено');
@@ -500,7 +514,7 @@ describe('Lessons Service Tests', () => {
         status: 'Запланировано'
       });
 
-      const result = await lessonsService.actions.delete.handler({
+      const result = await invoke(lessonsService.actions.delete, {
         params: { id: lesson.id }
       });
 
@@ -510,7 +524,7 @@ describe('Lessons Service Tests', () => {
       expect(deleted).toBeNull();
     });
 
-    it('should prevent deletion of completed lesson', async () => {
+    it('should delete a completed lesson', async () => {
       const lesson = await Lesson.create({
         title: 'Проведенное занятие',
         group: 'Группа 105',
@@ -522,11 +536,9 @@ describe('Lessons Service Tests', () => {
         status: 'Проведено'
       });
 
-      await expect(
-        lessonsService.actions.delete.handler({
-          params: { id: lesson.id }
-        })
-      ).rejects.toThrow('Нельзя удалить проведенное занятие');
+      const result = await invoke(lessonsService.actions.delete, { params: { id: lesson.id } });
+      expect(result.success).toBe(true);
+      expect(await Lesson.findByPk(lesson.id)).toBeNull();
     });
   });
 });

@@ -1,3 +1,4 @@
+const { invoke } = require('./setup');
 // tests/worktime.test.js - ИСПРАВЛЕННЫЙ
 const { WorkTime, Equipment, Lesson } = require('../src/models');
 const worktimeService = require('../src/services/worktime.service');
@@ -40,7 +41,7 @@ describe('WorkTime Service Tests', () => {
         students_count: 8
       };
 
-      const result = await worktimeService.actions.create.handler({ params });
+      const result = await invoke(worktimeService.actions.create, { params });
 
       expect(result).toBeDefined();
       expect(result.equipment_id).toBe(testEquipmentId);
@@ -64,7 +65,7 @@ describe('WorkTime Service Tests', () => {
         students_count: 5
       };
 
-      const result = await worktimeService.actions.create.handler({ params });
+      const result = await invoke(worktimeService.actions.create, { params });
 
       expect(parseFloat(result.total_hours)).toBe(2.5);
     });
@@ -78,7 +79,7 @@ describe('WorkTime Service Tests', () => {
       };
 
       await expect(
-        worktimeService.actions.create.handler({ params })
+        invoke(worktimeService.actions.create, { params })
       ).rejects.toThrow('Время начала не может быть позже');
     });
 
@@ -100,7 +101,7 @@ describe('WorkTime Service Tests', () => {
       };
 
       await expect(
-        worktimeService.actions.create.handler({ params })
+        invoke(worktimeService.actions.create, { params })
       ).rejects.toThrow('в статусе');
     });
   });
@@ -149,7 +150,7 @@ describe('WorkTime Service Tests', () => {
       });
 
       // Первая запись
-      await worktimeService.actions.create.handler({
+      await invoke(worktimeService.actions.create, {
         params: {
           equipment_id: localEquipmentId,
           lesson_id: lesson1.id,
@@ -160,7 +161,7 @@ describe('WorkTime Service Tests', () => {
       });
 
       // Вторая запись
-      await worktimeService.actions.create.handler({
+      await invoke(worktimeService.actions.create, {
         params: {
           equipment_id: localEquipmentId,
           lesson_id: lesson2.id,
@@ -172,7 +173,7 @@ describe('WorkTime Service Tests', () => {
     });
 
     it('should list all work time entries', async () => {
-      const result = await worktimeService.actions.list.handler({ params: {} });
+      const result = await invoke(worktimeService.actions.list, { params: {} });
       expect(result.length).toBeGreaterThanOrEqual(2);
     });
   });
@@ -207,7 +208,7 @@ describe('WorkTime Service Tests', () => {
         status: 'Проведено'
       });
 
-      await worktimeService.actions.create.handler({
+      await invoke(worktimeService.actions.create, {
         params: {
           equipment_id: localEquipmentId,
           lesson_id: lesson.id,
@@ -219,7 +220,7 @@ describe('WorkTime Service Tests', () => {
     });
 
     it('should get work time by equipment', async () => {
-      const result = await worktimeService.actions.getByEquipment.handler({
+      const result = await invoke(worktimeService.actions.getByEquipment, {
         params: { equipmentId: localEquipmentId }
       });
 
@@ -258,7 +259,7 @@ describe('WorkTime Service Tests', () => {
         status: 'Проведено'
       });
 
-      await worktimeService.actions.create.handler({
+      await invoke(worktimeService.actions.create, {
         params: {
           equipment_id: localEquipmentId,
           lesson_id: lesson.id,
@@ -270,7 +271,7 @@ describe('WorkTime Service Tests', () => {
     });
 
     it('should generate report for date range', async () => {
-      const result = await worktimeService.actions.report.handler({
+      const result = await invoke(worktimeService.actions.report, {
         params: {
           start: '2026-09-28',
           end: '2026-09-28'
@@ -281,7 +282,7 @@ describe('WorkTime Service Tests', () => {
     });
 
     it('should filter report by equipment', async () => {
-      const result = await worktimeService.actions.report.handler({
+      const result = await invoke(worktimeService.actions.report, {
         params: {
           start: '2026-09-28',
           end: '2026-09-29',
@@ -294,7 +295,7 @@ describe('WorkTime Service Tests', () => {
 
     it('should throw error if start > end', async () => {
       await expect(
-        worktimeService.actions.report.handler({
+        invoke(worktimeService.actions.report, {
           params: {
             start: '2026-09-29',
             end: '2026-09-28'
@@ -346,7 +347,7 @@ describe('WorkTime Service Tests', () => {
         status: 'Проведено'
       });
 
-      await worktimeService.actions.create.handler({
+      await invoke(worktimeService.actions.create, {
         params: {
           equipment_id: localEquipmentId,
           lesson_id: lesson1.id,
@@ -356,7 +357,7 @@ describe('WorkTime Service Tests', () => {
         }
       });
 
-      await worktimeService.actions.create.handler({
+      await invoke(worktimeService.actions.create, {
         params: {
           equipment_id: localEquipmentId,
           lesson_id: lesson2.id,
@@ -368,7 +369,7 @@ describe('WorkTime Service Tests', () => {
     });
 
     it('should generate summary for equipment', async () => {
-      const result = await worktimeService.actions.summary.handler({
+      const result = await invoke(worktimeService.actions.summary, {
         params: {
           equipmentId: localEquipmentId,
           start: '2026-09-28',

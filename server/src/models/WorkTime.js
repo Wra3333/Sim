@@ -43,8 +43,8 @@ const WorkTime = sequelize.define('WorkTime', {
   updatedAt: 'updated_at'
 });
 
-WorkTime.beforeCreate(async (workTime) => {
-  const equipment = await Equipment.findByPk(workTime.equipment_id);
+WorkTime.beforeCreate(async (workTime, options) => {
+  const equipment = await Equipment.findByPk(workTime.equipment_id, { transaction: options.transaction });
   if (!equipment) throw new Error('Оборудование не найдено');
 
   if (
