@@ -1,9 +1,8 @@
+const requestInfo = require('../middlewares/request-info');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
-const jwt = require('jsonwebtoken');
 
-const JWT_SECRET = process.env.JWT_SECRET;
 
 const uploadDir = path.join(__dirname, '../../uploads');
 if (!fs.existsSync(uploadDir)) {
@@ -127,43 +126,12 @@ const additionalUpload = multer({
 // ============================================
 // Извлечение meta из JWT (если $ctx пустой)
 // ============================================
-function extractMeta(req) {
-  // 1. Пробуем взять из контекста moleculer-web
-  if (req.$ctx?.meta?.user) {
-    console.log('✅ [uploadAdditional] meta из $ctx');
-    return req.$ctx.meta;
-  }
+const { authorizeUpload } = require('./authorize-upload');
 
-  // 2. Если нет — декодируем токен вручную
-  try {
-    const auth = req.headers.authorization;
-    if (auth && auth.startsWith('Bearer ')) {
-      const token = auth.split(' ')[1];
-      const decoded = jwt.verify(token, JWT_SECRET);
-
-      console.log('✅ [uploadAdditional] meta из JWT:', decoded.email);
-
-      return {
-        user: {
-          id: decoded.id,
-          email: decoded.email,
-          name: decoded.name,
-          role: decoded.role
-        }
-      };
-    }
-  } catch (err) {
-    console.error('❌ [uploadAdditional] Ошибка декодирования токена:', err.message);
-  }
-
-  console.log('❌ [uploadAdditional] meta пустой');
-  return {};
-}
-
-module.exports = (req, res, next) => {
+module.exports = async (req, res, next) => {
   console.log('🔍 [uploadAdditional] ВХОД В MIDDLEWARE');
   console.log('🔍 [uploadAdditional] Метод:', req.method);
-  console.log('🔍 [uploadAdditional] URL:', req.url);
+  console.log('🔍 [uploadAdditional] URL:', req.url.split('?')[0]);
 
   const match = req.url.match(/^\/equipment\/(\d+)\/additional-file$/);
 
@@ -171,6 +139,8 @@ module.exports = (req, res, next) => {
     const id = match[1];
     console.log('📎 [uploadAdditional] Загрузка файлов для оборудования:', id);
 
+    const meta = await authorizeUpload(req, res);
+    if (!meta) return;
     additionalUpload.array('file', 10)(req, res, (err) => {
       if (err) {
         console.error('❌ [uploadAdditional] Ошибка multer:', err.message);
@@ -195,7 +165,6 @@ module.exports = (req, res, next) => {
       const description = req.body?.description || '';
 
       // ✅ Извлекаем meta — из $ctx или из JWT
-      const meta = extractMeta(req);
 
       req.$service.broker.call(
         'equipment.uploadAdditionalFiles',
@@ -205,7 +174,7 @@ module.exports = (req, res, next) => {
           file_type: fileType,
           description: description
         },
-        { meta }
+        { meta: { ...meta, ...requestInfo(req) } }
       )
       .then(result => {
         console.log('✅ [uploadAdditional] Все файлы загружены');

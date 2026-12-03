@@ -1,245 +1,82 @@
-const { Log } = require('../models');
+const restoreState = require('./database-restore-state');
+const { Errors: { MoleculerClientError } } = require('moleculer');
+const { User } = require('../models');
+const { actions } = require('../services/audit-actions');
+const fields = ['name', 'title', 'inventory_number', 'inventory_name', 'role', 'is_active',
+  'working_status', 'write_off_status', 'status', 'date', 'start_time', 'end_time',
+  'students_count', 'discipline', 'module', 'quantity', 'price', 'is_archived', 'year_of_release', 'resolution_status', 'resolution_date', 'template_id'];
 
-// ВСЕ ДЕЙСТВИЯ ДЛЯ ЛОГИРОВАНИЯ
-const ACTIONS_TO_LOG = [
-  'create', 'update', 'delete', 'remove', 'destroy',
-  'import', 'importExcel', 'export', 'exportExcel',
-  'resolve', 'complete', 'sync', 
-  'uploadPhoto', 'deletePhoto',
-  'addEquipment', 'removeEquipment',
-  'login', 'logout', 'register', 'changePassword', 'refresh'
-];
-
-// КАРТА ДЕЙСТВИЙ НА РУССКИЙ ЯЗЫК
-const getActionLabel = (actionName, serviceName) => {
-  const cleanAction = actionName.includes('.') ? actionName.split('.')[1] : actionName;
-  
-  const actionMap = {
-    'login': 'Вход в систему',
-    'logout': 'Выход из системы',
-    'register': 'Регистрация пользователя',
-    'change_password': 'Смена пароля',
-    'refresh': 'Обновление токена',
-    
-    'create': serviceName === 'equipment' ? 'Создание оборудования' : 
-               serviceName === 'lessons' ? 'Создание занятия' :
-               serviceName === 'templates' ? 'Создание шаблона' :
-               serviceName === 'repairs' ? 'Создание заявки на ремонт' :
-               serviceName === 'worktime' ? 'Создание записи времени работы' : 'Создание',
-               
-    'update': serviceName === 'equipment' ? 'Обновление оборудования' :
-              serviceName === 'lessons' ? 'Обновление занятия' :
-              serviceName === 'templates' ? 'Обновление шаблона' :
-              serviceName === 'repairs' ? 'Обновление заявки на ремонт' :
-              serviceName === 'worktime' ? 'Обновление записи времени работы' : 'Обновление',
-              
-    'delete': serviceName === 'equipment' ? 'Удаление оборудования' :
-              serviceName === 'lessons' ? 'Удаление занятия' :
-              serviceName === 'templates' ? 'Удаление шаблона' :
-              serviceName === 'repairs' ? 'Удаление заявки на ремонт' :
-              serviceName === 'worktime' ? 'Удаление записи времени работы' : 'Удаление',
-              
-    'remove': serviceName === 'equipment' ? 'Удаление оборудования' :
-              serviceName === 'lessons' ? 'Удаление занятия' :
-              serviceName === 'templates' ? 'Удаление шаблона' :
-              serviceName === 'repairs' ? 'Удаление заявки на ремонт' :
-              serviceName === 'worktime' ? 'Удаление записи времени работы' : 'Удаление',
-              
-    'destroy': serviceName === 'equipment' ? 'Удаление оборудования' :
-               serviceName === 'lessons' ? 'Удаление занятия' :
-               serviceName === 'templates' ? 'Удаление шаблона' :
-               serviceName === 'repairs' ? 'Удаление заявки на ремонт' :
-               serviceName === 'worktime' ? 'Удаление записи времени работы' : 'Удаление',
-               
-    'import': serviceName === 'equipment' ? 'Импорт оборудования' : 'Импорт',
-    'importExcel': serviceName === 'equipment' ? 'Импорт оборудования из Excel' : 'Импорт из Excel',
-    'export': serviceName === 'equipment' ? 'Экспорт оборудования' : 'Экспорт',
-    'exportExcel': serviceName === 'equipment' ? 'Экспорт оборудования в Excel' : 'Экспорт в Excel',
-    'upload_photo': serviceName === 'equipment' ? 'Загрузка фото оборудования' : 'Загрузка фото',
-    'delete_photo': serviceName === 'equipment' ? 'Удаление фото оборудования' : 'Удаление фото',
-    'complete': serviceName === 'lessons' ? 'Завершение занятия' : 'Завершение',
-    'sync': serviceName === 'templates' ? 'Синхронизация шаблона' : 'Синхронизация',
-    'add_equipment': serviceName === 'templates' ? 'Добавление оборудования в шаблон' : 'Добавление оборудования',
-    'remove_equipment': serviceName === 'templates' ? 'Удаление оборудования из шаблона' : 'Удаление оборудования',
-    'resolve': serviceName === 'repairs' ? 'Закрытие заявки на ремонт' : 'Закрытие заявки',
-  };
-
-  return actionMap[cleanAction] || cleanAction;
-};
-
-// БЕЗОПАСНОЕ ПРЕОБРАЗОВАНИЕ В JSON
-const safeStringify = (obj) => {
-  try {
-    const seen = new WeakSet();
-    return JSON.stringify(obj, (key, value) => {
-      if (typeof value === 'object' && value !== null) {
-        if (seen.has(value)) {
-          return '[Circular]';
-        }
-        seen.add(value);
-      }
-      if (key === 'file' || key === 'req' || key === 'res' || key === 'socket') {
-        return '[Object]';
-      }
-      return value;
-    });
-  } catch {
-    return JSON.stringify({ error: 'Failed to stringify' });
+function captureChanges(ctx, record, data) {
+  ctx.auditChanges = {};
+  if (Array.isArray(data.tags)) {
+    const summarize = tags => (Array.isArray(tags) ? tags : [])
+      .filter(tag => typeof tag === 'string').map(tag => tag.slice(0, 50)).join(', ').slice(0, 400);
+    const before = summarize(record.tags);
+    const after = summarize(data.tags);
+    if (before !== after) ctx.auditChanges.tags = { before, after };
   }
-};
+  for (const key of fields) {
+    const value = data[key];
+    if ((value === null || ['string', 'number', 'boolean'].includes(typeof value)) && record[key] !== value) {
+      const short = v => typeof v === 'string' ? v.slice(0, 150) : v;
+      ctx.auditChanges[key] = { before: short(record[key]), after: short(value) };
+    }
+  }
+}
 
-const loggerMiddleware = {
+module.exports = {
   name: 'LoggerMiddleware',
-
   localAction(next, action) {
+    if (!Object.hasOwn(actions, action.name)) return next;
     return async ctx => {
-      const actionName = action.name;
-      const serviceName = action.service?.name || 'unknown';
-
-      const shouldLog = ACTIONS_TO_LOG.some(a =>
-        actionName === a ||
-        actionName.includes(a) ||
-        a.includes(actionName)
-      );
-
-      const isPublic = ['register', 'login'].includes(actionName);
-
-      const startTime = Date.now();
-
+      const writesDatabase = !action.name.startsWith('backups.') &&
+        !['equipment.downloadAdditionalFile', 'equipment.exportExcel'].includes(action.name);
+      if (writesDatabase && restoreState.restoring) {
+        throw new MoleculerClientError('Идёт восстановление базы данных', 503, 'DATABASE_RESTORING');
+      }
+      if (writesDatabase) restoreState.activeWrites++;
+      const started = Date.now();
+      let result;
+      let success = false;
       try {
-        const result = await next(ctx);
-
-        if (shouldLog) {
-          await logAction(ctx, action, result, startTime, isPublic);
-        }
-
+        result = await next(ctx);
+        success = true;
         return result;
-      } catch (err) {
-        await logError(ctx, action, err, startTime);
-        throw err;
+      } finally {
+        try {
+          let user = ctx.meta.user || (action.name === 'auth.login' && result?.user);
+          if (ctx.auditUserId) user = await User.findByPk(ctx.auditUserId, { attributes: ['id', 'name'] });
+          const id = ctx.params?.id || result?.id || result?.user?.id || result?.repairs?.[0]?.id;
+          let operation = action.name;
+          if (operation === 'lessons.update' && ctx.params.status === 'Отменено') operation = 'lessons.cancel';
+          if (operation === 'lessons.update' && ctx.params.status === 'Проведено') operation = 'lessons.complete';
+          const details = { success, duration: (Date.now() - started) + ' мс' };
+          if (Number.isSafeInteger(Number(ctx.params?.file_id))) details.file_id = Number(ctx.params.file_id);
+          if (success && ctx.auditChanges) details.changes = ctx.auditChanges;
+          for (const key of ['archivedCount', 'updated', 'skipped', 'count']) {
+            if (Number.isInteger(result?.[key])) details[key] = result[key];
+          }
+          if (Number.isInteger(result?.deletedCount)) details.deletedCount = result.deletedCount;
+          if (operation === 'repairs.create' && result?.repairs) details.records = result.repairs.length;
+          if (operation === 'equipment.importExcel' && success) {
+            details.created = result.createdCount;
+            details.errors = result.errors?.length;
+          }
+          const actorId = operation === 'backups.restore' && success
+            ? (await User.findOne({ where: { id: user.id, email: user.email }, attributes: ['id'] }))?.id
+            : user?.id;
+          await ctx.call('logs.create', {
+            user_id: actorId, user_name: user?.name?.slice(0, 100) || 'Гость',
+            entity: operation.split('.')[0], entity_id: Number.isSafeInteger(Number(id)) && Number(id) > 0 ? Number(id) : undefined, action: operation,
+            details: JSON.stringify(details), ip: ctx.meta.ip, user_agent: ctx.meta.userAgent
+          });
+        } catch (err) {
+          ctx.broker.logger.error('Ошибка записи журнала', action.name, ctx.requestID, err.name, err.code);
+        } finally {
+          if (writesDatabase) restoreState.activeWrites--;
+        }
       }
     };
   }
 };
-
-async function logAction(ctx, action, result, startTime, isPublic) {
-  try {
-    const duration = Date.now() - startTime;
-    const user = ctx.meta.user;
-    const actionName = action.name;
-    const serviceName = action.service?.name || 'unknown';
-
-    const actionType = getActionLabel(actionName, serviceName);
-
-    const details = {
-      action: actionName,
-      duration: `${duration}ms`,
-      success: true
-    };
-
-    const params = { ...ctx.params };
-    if (params.password) delete params.password;
-    if (params.oldPassword) delete params.oldPassword;
-    if (params.newPassword) delete params.newPassword;
-    if (params.file) {
-      details.file = params.file.originalname || 'file';
-      delete params.file;
-    }
-    if (Object.keys(params).length > 0) {
-      try {
-        details.params = JSON.parse(safeStringify(params));
-      } catch {
-        details.params = params;
-      }
-    }
-
-    let entityId = null;
-    if (result && result.id) {
-      entityId = result.id;
-    } else if (result && result.repairs && result.repairs.length > 0) {
-      entityId = result.repairs[0]?.id;
-    } else if (result && result.lesson && result.lesson.id) {
-      entityId = result.lesson.id;
-    } else if (result && result.template && result.template.id) {
-      entityId = result.template.id;
-    } else if (ctx.params?.id) {
-      entityId = ctx.params.id;
-    }
-
-    if (actionName === 'import' || actionName === 'importExcel') {
-      details.createdCount = result?.createdCount || 0;
-      details.errors = result?.errors?.length || 0;
-    }
-
-    if (actionName === 'export' || actionName === 'exportExcel') {
-      details.records = result?.records || 0;
-    }
-
-    const userId = isPublic ? (result?.user?.id || null) : (user?.id || null);
-    const userName = isPublic ? (result?.user?.name || 'Гость') : (user?.name || 'Система');
-
-    await ctx.broker.call('logs.create', {
-      user_id: userId,
-      user_name: userName,
-      action: actionType,
-      entity: serviceName,
-      entity_id: entityId,
-      details: safeStringify(details),
-      ip: ctx.meta?.ip || null,
-      user_agent: ctx.meta?.userAgent || null
-    });
-
-    console.log(`[Logger] ${actionType} ${serviceName} ${entityId ? 'ID:' + entityId : ''} (${duration}ms)`);
-
-  } catch (err) {
-    console.error('[Logger] Ошибка сохранения лога:', err.message);
-  }
-}
-
-async function logError(ctx, action, err, startTime) {
-  try {
-    const duration = Date.now() - startTime;
-    const user = ctx.meta.user;
-    const serviceName = action.service?.name || 'unknown';
-    const actionName = action.name;
-
-    const actionType = getActionLabel(actionName, serviceName);
-
-    const details = {
-      action: actionName,
-      duration: `${duration}ms`,
-      success: false,
-      error: err.message || 'Unknown error'
-    };
-
-    const params = { ...ctx.params };
-    if (params.password) delete params.password;
-    if (params.oldPassword) delete params.oldPassword;
-    if (params.newPassword) delete params.newPassword;
-    if (Object.keys(params).length > 0) {
-      try {
-        details.params = JSON.parse(safeStringify(params));
-      } catch {
-        details.params = params;
-      }
-    }
-
-    await ctx.broker.call('logs.create', {
-      user_id: user?.id || null,
-      user_name: user?.name || 'Система',
-      action: `Ошибка: ${actionType}`,
-      entity: serviceName,
-      entity_id: ctx.params?.id || null,
-      details: safeStringify(details),
-      ip: ctx.meta?.ip || null,
-      user_agent: ctx.meta?.userAgent || null
-    });
-
-    console.error(`[Logger] Ошибка ${actionType} ${serviceName}: ${err.message} (${duration}ms)`);
-
-  } catch (logErr) {
-    console.error('[Logger] Ошибка сохранения лога ошибки:', logErr.message);
-  }
-}
-
-module.exports = loggerMiddleware;
+module.exports.captureChanges = captureChanges;

@@ -1,21 +1,24 @@
+const requestInfo = require('../middlewares/request-info');
+const AuthorizeMixin = require('../mixins/authorize.mixin');
 const ApiGateway = require('moleculer-web');
 const path = require('path');
 const fs = require('fs');
-const jwt = require('jsonwebtoken');
-const { UnAuthorizedError } = ApiGateway.Errors;
+const authenticateUser = require('../middlewares/authenticate-user');
 
 // ✅ ИМПОРТИРУЕМ МИДЛВЭРЫ
 const uploadPhoto = require('../middlewares/uploadPhoto');
 const uploadExcel = require('../middlewares/uploadExcel');
 const uploadAdditionalFile = require('../middlewares/uploadAdditionalFile');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'your-very-secret-key-change-this-in-production-12345';
-
 module.exports = {
   name: 'api-gateway',
   mixins: [ApiGateway],
 
   settings: {
+    logRequest: false,
+    logResponse: false,
+    logRequestParams: false,
+    logResponseData: false,
     port: process.env.PORT || 3000,
     host: '0.0.0.0',
     cors: {
@@ -32,6 +35,7 @@ module.exports = {
       // ============================================
       {
         path: '/api/auth',
+        onBeforeCall(ctx, route, req) { Object.assign(ctx.meta, requestInfo(req)); },
         cors: true,
         authentication: false,
         whitelist: [
@@ -44,8 +48,7 @@ module.exports = {
           'POST /login': 'auth.login',
           'POST /refresh': 'auth.refresh',
           'POST /logout': 'auth.logout',
-          'GET /validate': 'auth.validateToken',
-          'GET /me/:userId': 'auth.me'
+          'GET /validate': 'auth.validateToken'
         },
         bodyParsers: {
           json: true,
@@ -58,17 +61,21 @@ module.exports = {
       // ============================================
       {
         path: '/api',
+        onBeforeCall(ctx, route, req) { Object.assign(ctx.meta, requestInfo(req)); },
         cors: true,
         authentication: true,
+        authorization: true,
         whitelist: [
           'equipment.*',
           'repairs.*',
           'templates.*',
           'lessons.*',
           'worktime.*',
-          'logs.*',
+          'backups.create', 'backups.status', 'backups.configure', 'backups.latest', 'backups.download', 'backups.remove', 'backups.restore',
+          'logs.list', 'logs.getStats', 'logs.getByUser', 'logs.getByEntity', 'logs.cleanup',
 
           // ✅ AUTH: управление пользователями (только админ — проверяется в экшенах)
+          'auth.me',
           'auth.register',
           'auth.list',
           'auth.get',
@@ -86,6 +93,7 @@ module.exports = {
           // ============================================
           // AUTH / USERS
           // ============================================
+          'GET /auth/me/:userId': 'auth.me',
           'POST /auth/register': 'auth.register',
           'GET /auth/users': 'auth.list',
           'GET /auth/users/:id': 'auth.get',
@@ -114,6 +122,7 @@ module.exports = {
 
           // ✅ ДОПОЛНИТЕЛЬНЫЕ ФАЙЛЫ
           'POST /equipment/:id/additional-file': 'equipment.uploadAdditionalFiles',
+          'POST /equipment/:id/additional-file/:file_id/download': 'equipment.downloadAdditionalFile',
           'DELETE /equipment/:id/additional-file/:file_id': 'equipment.deleteAdditionalFile',
 
           // ============================================
@@ -160,6 +169,13 @@ module.exports = {
           // ============================================
           // LOGS
           // ============================================
+          'GET /backups': 'backups.status',
+          'PUT /backups/schedule': 'backups.configure',
+          'POST /backups/:name/download': 'backups.download',
+          'DELETE /backups/:name': 'backups.remove',
+          'POST /backups/:name/restore': 'backups.restore',
+          'POST /backups/latest': 'backups.latest',
+          'POST /backups': 'backups.create',
           'GET /logs': 'logs.list',
           'GET /logs/user/:userId': 'logs.getByUser',
           'GET /logs/entity/:entity/:entityId': 'logs.getByEntity',
@@ -173,7 +189,7 @@ module.exports = {
           (req, res, next) => {
             console.log('🔍 [GATEWAY] ===== НОВЫЙ ЗАПРОС =====');
             console.log('🔍 [GATEWAY] Метод:', req.method);
-            console.log('🔍 [GATEWAY] URL:', req.url);
+            console.log('🔍 [GATEWAY] URL:', req.url.split('?')[0]);
             console.log('🔍 [GATEWAY] Content-Type:', req.headers['content-type']);
             console.log('🔍 [GATEWAY] Authorization:', req.headers['authorization'] ? 'ЕСТЬ' : 'НЕТ');
             next();
@@ -252,37 +268,13 @@ module.exports = {
   },
 
   methods: {
-    async authenticate(ctx, route, req, res) {
-      const auth = req.headers["authorization"];
+    authorize(ctx, route, req) {
+      if (req.$action) AuthorizeMixin.methods.checkUserRole({ meta: ctx.meta, action: req.$action });
+    },
 
-      if (!auth || !auth.startsWith("Bearer ")) {
-        console.log('❌ [authenticate] Нет токена');
-        throw new UnAuthorizedError("NO_TOKEN", "Требуется авторизация");
-      }
-
-      const token = auth.split(" ")[1];
-      console.log('🔑 [authenticate] Токен получен, проверяем...');
-
-      try {
-        const decoded = jwt.verify(token, JWT_SECRET);
-        console.log('✅ [authenticate] Токен валиден, пользователь:', decoded.email, '| роль:', decoded.role);
-
-        // ✅ ОБЯЗАТЕЛЬНО: добавляем role в meta.user
-        ctx.meta.user = {
-          id: decoded.id,
-          email: decoded.email,
-          name: decoded.name,
-          role: decoded.role
-        };
-
-        return ctx.meta.user;
-      } catch (err) {
-        console.error('❌ [authenticate] Ошибка:', err.message);
-        if (err.name === 'TokenExpiredError') {
-          throw new UnAuthorizedError("TOKEN_EXPIRED", "Срок действия токена истек");
-        }
-        throw new UnAuthorizedError("INVALID_TOKEN", "Невалидный токен");
-      }
+    async authenticate(ctx, route, req) {
+      ctx.meta.user = await authenticateUser(req);
+      return ctx.meta.user;
     }
   },
 

@@ -62,9 +62,10 @@
 
         <div class="filter-group">
           <label>Оборудование</label>
-          <EquipmentMultiSelect
+          <EquipmentMultiSelect tag-filter
             v-model="filterEquipmentIds"
             :equipment-options="equipmentItems"
+            :only-working="false"
             placeholder="Введите название или инв. номер..."
           />
         </div>
@@ -153,8 +154,9 @@
       </div>
     </template>
 
-    <Pagination
-      v-if="!loading && showPagination"
+    <button v-if="!loading && showPagination" type="button" class="btn btn-outline-primary btn-sm my-2" @click="showAll = !showAll; currentPage = 1">{{ showAll ? 'Свернуть' : 'Показать все (' + filteredRepairs.length + ')' }}</button>
+      <Pagination
+      v-if="!loading && showPagination && !showAll"
       v-model:current-page="currentPage"
       :total-pages="totalPages"
       :loading="loading"
@@ -180,9 +182,10 @@
               </div>
               <div class="filter-group">
                 <label>Оборудование</label>
-                <EquipmentMultiSelect
+                <EquipmentMultiSelect tag-filter
                   v-model="filterEquipmentIds"
                   :equipment-options="equipmentItems"
+            :only-working="false"
                   placeholder="Введите название или инв. номер..."
                 />
               </div>
@@ -265,7 +268,7 @@ const authStore = useAuthStore();
 const { show, config, confirm, onConfirm, onCancel } = useConfirm();
 
 const { items: repairsItems } = storeToRefs(repairsStore);
-const { items: equipmentItems } = storeToRefs(equipmentStore);
+const { allEquipment: equipmentItems } = storeToRefs(equipmentStore);
 const { filters, pagination, editing } = storeToRefs(uiStore);
 
 // ===== MOBILE (≤ 1275px) — карточки =====
@@ -461,6 +464,7 @@ const filteredRepairs = computed(() => {
   });
 });
 
+const showAll = ref(false);
 const pageSize = 8;
 
 const totalPages = computed(() =>
@@ -468,6 +472,7 @@ const totalPages = computed(() =>
 );
 
 const paginatedItems = computed(() => {
+  if (showAll.value) return filteredRepairs.value;
   const start = (currentPage.value - 1) * pageSize;
   return filteredRepairs.value.slice(start, start + pageSize);
 });
@@ -484,7 +489,7 @@ const stats = computed(() => ({
 const loadRepairs = async () => {
   loading.value = true;
   try {
-    await repairsStore.fetchAll();
+    await Promise.all([repairsStore.fetchAll(), equipmentStore.fetchAll()]);
   } catch (error) {
     console.error('Error loading repairs:', error);
     toast.error('Ошибка загрузки заявок');
@@ -576,7 +581,7 @@ watch(
 );
 
 onMounted(async () => {
-  await Promise.all([loadRepairs(), equipmentStore.fetchAll()]);
+  await loadRepairs();
 
   const { found, item, id } = await openFromUrl('repair', { queryKey: 'repairs_edit' });
   if (found) openEditForm(item);
@@ -586,7 +591,7 @@ onMounted(async () => {
 });
 
 onActivated(async () => {
-  try { await repairsStore.fetchAll(); }
+  try { await Promise.all([repairsStore.fetchAll(), equipmentStore.fetchAll()]); }
   catch (error) { console.error('Error loading repairs:', error); }
 });
 

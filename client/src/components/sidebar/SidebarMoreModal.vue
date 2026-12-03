@@ -54,6 +54,17 @@
             <span>Журнал</span>
           </router-link>
 
+        <router-link
+            v-if="authStore.isAdmin"
+            to="/backups"
+            class="modal-item"
+            active-class="active"
+            @click="$emit('close')"
+          >
+            <span class="icon"><IconLogs /></span>
+            <span>Резервные копии</span>
+          </router-link>
+
           <router-link
             v-if="authStore.isAdmin"
             to="/users"

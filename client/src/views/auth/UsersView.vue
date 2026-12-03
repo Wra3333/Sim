@@ -201,7 +201,8 @@
     </template>
 
     <!-- ПАГИНАЦИЯ -->
-    <div v-if="totalPages > 1" class="pagination">
+    <button v-if="totalPages > 1" class="btn btn-outline-primary btn-sm my-2" @click="showAll = !showAll; applyFilters()">{{ showAll ? 'Свернуть' : 'Показать все (' + total + ')' }}</button>
+    <div v-if="totalPages > 1 && !showAll" class="pagination">
       <button
         class="page-btn"
         :disabled="page <= 1"
@@ -420,6 +421,7 @@ const { formatDate, formatTime } = useFormatters();
 const users = ref([]);
 const total = ref(0);
 const page = ref(1);
+const showAll = ref(false);
 const pageSize = 20;
 const loading = ref(false);
 
@@ -520,10 +522,13 @@ const totalPages = computed(() => Math.ceil(total.value / pageSize) || 1);
 // ============================================
 //  ЗАГРУЗКА
 // ============================================
+let userRequest = 0;
 const loadUsers = async () => {
+  const request = ++userRequest;
   loading.value = true;
   try {
     const params = { page: page.value, limit: pageSize };
+    if (showAll.value) params.scope = 'all';
 
     if (filters.value.role) params.role = filters.value.role;
     if (filters.value.is_active !== '' && filters.value.is_active !== null) {
@@ -532,13 +537,14 @@ const loadUsers = async () => {
     if (filters.value.search) params.search = filters.value.search;
 
     const response = await authApi.getUsers(params);
+    if (request !== userRequest) return;
     users.value = response.data.users || [];
     total.value = response.data.total || 0;
   } catch (error) {
     console.error('Ошибка загрузки пользователей:', error);
     toast.error(error.response?.data?.message || 'Ошибка загрузки пользователей');
   } finally {
-    loading.value = false;
+    if (request === userRequest) loading.value = false;
   }
 };
 

@@ -17,14 +17,15 @@
     </div>
 
     <div class="equipment-list" v-if="equipmentNames.length">
-      <span v-for="(name, i) in equipmentNames.slice(0, 3)" :key="i" class="equipment-chip">
+      <span v-for="(name, i) in (expanded ? equipmentNames : equipmentNames.slice(0, 3))" :key="i" class="equipment-chip">
         {{ name }}
       </span>
-      <span v-if="equipmentNames.length > 3" class="equipment-chip more">
-        +{{ equipmentNames.length - 3 }}
-      </span>
+      <button type="button" v-if="equipmentNames.length > 3" class="equipment-chip more" @click.stop="expanded = !expanded">{{ expanded ? 'Свернуть' : 'Показать все (' + equipmentNames.length + ')' }}</button>
     </div>
 
+    <div v-if="Array.isArray(template.tags) && template.tags.length" class="template-meta-tags">
+      <span v-for="tag in template.tags" :key="tag" class="template-meta-tag">#{{ tag }}</span>
+    </div>
     <div class="card-actions" @click.stop>
       <button class="btn btn-outline-secondary btn-sm" @click="$emit('edit', template)">
         <IconEdit class="btn-icon" /> Изменить
@@ -37,9 +38,10 @@
 </template>
 
 <script setup>
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { IconEdit, IconTrash } from '../icons';
 
+const expanded = ref(false);
 const props = defineProps({
   template: { type: Object, required: true },
   allEquipment: { type: Array, default: () => [] }
@@ -103,4 +105,7 @@ const equipmentNames = computed(() => {
   padding-top: 10px; border-top: 1px solid #f1f3f5;
 }
 .card-actions .btn { height: 34px; padding: 4px 10px; }
+
+.template-meta-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; min-width: 0; }
+.template-meta-tag { background: #e5eff8; color: #004b76; border-radius: 4px; padding: 2px 6px; font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; max-width: 100%; }
 </style>

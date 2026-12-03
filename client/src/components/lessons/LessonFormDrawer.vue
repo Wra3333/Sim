@@ -40,7 +40,10 @@
                 <IconUser class="label-icon" />
                 Преподаватель 
               </label>
-              <input v-model="form.teacher" type="text" class="form-control" placeholder="Иванов И.И." />
+              <input id="lesson-teacher" v-model="form.teacher" type="text" class="form-control" placeholder="Иванов И.И." list="lesson-teacher-options" />
+              <datalist id="lesson-teacher-options">
+                <option v-for="teacher in teacherOptions" :key="teacher" :value="teacher" />
+              </datalist>
             </div>
             <div class="form-group">
               <label>
@@ -56,7 +59,7 @@
               Оборудование
             </label>
             
-            <EquipmentSelect
+            <EquipmentSelect tag-filter
               v-model="equipmentList"
               :equipment-options="allEquipment"
               placeholder="Выберите оборудование..."
@@ -234,6 +237,7 @@
 </template>
 
 <script setup>
+import { lessonTeacherOptions } from '../../composables/lessonTeachers';
 import { ref, watch, onMounted, computed, onBeforeUnmount } from 'vue';
 import { useEquipmentStore, useTemplatesStore } from '../../stores';
 import { useToastStore } from '../../stores/toastStore';
@@ -267,6 +271,7 @@ import {
 } from '../icons';
 
 const props = defineProps({
+  lessons: { type: Array, default: () => [] },
   visible: { type: Boolean, default: false },
   lesson: { type: Object, default: null },
   // ← ДОБАВЛЕНО: источник для дублирования (без id)
@@ -276,6 +281,7 @@ const props = defineProps({
 const emit = defineEmits(['close', 'save']);
 
 const equipmentStore = useEquipmentStore();
+const teacherOptions = computed(() => lessonTeacherOptions(props.lessons));
 const templatesStore = useTemplatesStore();
 const toast = useToastStore();
 
@@ -539,7 +545,7 @@ const handleKeydown = (e) => {
   if (e.key === 'Escape' && props.visible) {
     close();
   }
-  if (e.key === 'Enter' && props.visible && e.target.tagName !== 'TEXTAREA') {
+  if (e.key === 'Enter' && props.visible && e.target.tagName !== 'TEXTAREA' && e.target.id !== 'lesson-teacher') {
     const formEl = e.target.closest('form');
     if (formEl) {
       e.preventDefault();

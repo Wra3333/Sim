@@ -40,7 +40,16 @@
             <div class="stat-label">Оборудование</div>
             <div class="stat-detail">
               <span class="detail-badge ok">{{ stats.equipmentOk }} исправных</span>
-              <span class="detail-badge warn">{{ stats.equipmentWarn }} в ремонте</span>
+              <span class="detail-badge warn">{{ stats.equipmentWarn }} остальных</span>
+            </div>
+            <div class="equipment-health">
+              <div class="equipment-health-label">
+                <span>Общая исправность</span>
+                <strong>{{ stats.equipmentHealth.toLocaleString('ru-RU') }}%</strong>
+              </div>
+              <div class="equipment-health-track" role="progressbar" aria-label="Общая исправность оборудования" :aria-valuenow="stats.equipmentHealth" aria-valuemin="0" aria-valuemax="100">
+                <div class="equipment-health-fill" :style="{ width: stats.equipmentHealth + '%' }"></div>
+              </div>
             </div>
           </div>
           <IconChevronRight class="stat-arrow" />
@@ -49,11 +58,11 @@
         <div class="stat-card" @click="goTo('/repairs')">
           <div class="stat-icon"><IconRepairs /></div>
           <div class="stat-info">
-            <div class="stat-value">{{ stats.repairs }}</div>
-            <div class="stat-label">Всего заявок</div>
+            <div class="stat-value">{{ stats.repairsActive }}</div>
+            <div class="stat-label">Активные заявки</div>
             <div class="stat-detail">
               <span class="detail-badge resolved">{{ stats.repairsResolved }} устранено</span>
-              <span class="detail-badge active">{{ stats.repairsActive }} активных</span>
+              <span class="detail-badge active">{{ stats.repairs }} всего</span>
             </div>
           </div>
           <IconChevronRight class="stat-arrow" />
@@ -62,24 +71,24 @@
         <div class="stat-card" @click="goTo('/lessons')">
           <div class="stat-icon"><IconLessons /></div>
           <div class="stat-info">
-            <div class="stat-value">{{ stats.lessons }}</div>
-            <div class="stat-label">Занятия</div>
+            <div class="stat-value">{{ stats.lessonsCompleted }}</div>
+            <div class="stat-label">Проведено занятий</div>
             <div class="stat-detail">
               <span class="detail-badge planned">{{ stats.lessonsPlanned }} запланировано</span>
-              <span class="detail-badge completed">{{ stats.lessonsCompleted }} проведено</span>
+              <span class="detail-badge completed">{{ stats.lessonsToday }} сегодня</span>
             </div>
           </div>
           <IconChevronRight class="stat-arrow" />
         </div>
 
-        <div class="stat-card" @click="goTo('/analytics')">
-          <div class="stat-icon"><IconClock /></div>
+        <div class="stat-card" @click="goTo('/templates')">
+          <div class="stat-icon"><IconTemplates /></div>
           <div class="stat-info">
-            <div class="stat-value">{{ formattedHours }}</div>
-            <div class="stat-label">Часов работы</div>
+            <div class="stat-value">{{ stats.templatesActive }}</div>
+            <div class="stat-label">Активные шаблоны</div>
             <div class="stat-detail">
-              <span class="detail-badge used">{{ stats.equipmentUsed }} ед. использовалось</span>
-              <span class="detail-badge students">{{ stats.totalStudents }} студентов</span>
+              <span class="detail-badge used">{{ stats.templateEquipment }} ед. оборудования</span>
+              <span class="detail-badge students">{{ stats.templates }} всего</span>
             </div>
           </div>
           <IconChevronRight class="stat-arrow" />
@@ -103,6 +112,7 @@
               </router-link>
             </div>
 
+            <button v-if="stats.repairsActive > 5" class="btn btn-outline-primary btn-sm" @click="activeRepairsExpanded = !activeRepairsExpanded">{{ activeRepairsExpanded ? 'Свернуть' : 'Показать все (' + stats.repairsActive + ')' }}</button>
             <div v-if="activeRepairs.length === 0" class="empty-state">
               <IconCheck class="empty-icon" />
               <span>Нет активных заявок</span>
@@ -143,6 +153,7 @@
               </router-link>
             </div>
 
+            <button v-if="stats.repairsResolved > 5" class="btn btn-outline-primary btn-sm" @click="resolvedRepairsExpanded = !resolvedRepairsExpanded">{{ resolvedRepairsExpanded ? 'Свернуть' : 'Показать все (' + stats.repairsResolved + ')' }}</button>
             <div v-if="resolvedRepairs.length === 0" class="empty-state">
               <IconList class="empty-icon" />
               <span>Нет устранённых заявок</span>
@@ -191,13 +202,14 @@
               <span>Нет запланированных занятий</span>
             </div>
 
-            <div v-else class="recent-list">
+            <template v-else>
+              <div class="recent-list upcoming-scroll" tabindex="0" role="region" aria-label="Список ближайших занятий">
               <div
                 v-for="lesson in upcomingLessons"
                 :key="lesson.id"
                 class="recent-item quick-lesson"
               >
-                <span class="badge badge-lesson" :class="getStatusClass(lesson.status)">
+                <span class="badge badge-lesson" :class="isOverdue(lesson) ? 'badge-warning' : getStatusClass(lesson.status)">
                   {{ isOverdue(lesson) ? 'Просрочено' : lesson.status }}
                 </span>
                 <div class="item-content">
@@ -211,19 +223,23 @@
                     <IconCalendar class="meta-icon" />
                     {{ formatDate(lesson.date) }}
                     <IconClock class="meta-icon" />
-                    {{ lesson.start_time }}–{{ lesson.end_time }}
+                    {{ String(lesson.start_time || '').slice(0, 5) }}–{{ String(lesson.end_time || '').slice(0, 5) }}
                     <span v-if="lesson.equipment_list?.length" class="equipment-count">
                       <IconEquipment class="meta-icon" />
                       {{ lesson.equipment_list.length }} ед.
                     </span>
                   </span>
-                  <div v-if="canManageLessons" class="quick-actions">
-                    <button type="button" class="btn quick-complete" :disabled="busyLesson !== null" @click.stop="changeLesson(lesson, true)">Провести</button>
-                    <button type="button" class="btn quick-cancel" :disabled="busyLesson !== null" @click.stop="changeLesson(lesson, false)">Отменить</button>
-                  </div>
+                </div>
+                <div v-if="canManageLessons" class="quick-actions">
+                    <button type="button" class="btn quick-complete" :disabled="busyLesson !== null" @click.stop="changeLesson(lesson, true)"><IconCheck class="quick-icon" /> Провести</button>
+                    <button type="button" class="btn quick-cancel" :disabled="busyLesson !== null" @click.stop="changeLesson(lesson, false)"><svg class="quick-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg> Отменить</button>
                 </div>
               </div>
-            </div>
+              </div>
+              <div class="upcoming-footer">
+                <span>Всего запланировано: {{ upcomingLessons.length }}</span>
+              </div>
+            </template>
           </div>
         </div>
       </div>
@@ -241,7 +257,7 @@ import { useConfirm } from '../composables/useConfirm';
 import ConfirmModal from '../components/ConfirmModal.vue';
 import { useRouter } from 'vue-router';
 import { storeToRefs } from 'pinia';
-import { useEquipmentStore, useRepairsStore, useLessonsStore, useWorkTimeStore } from '../stores';
+import { useEquipmentStore, useRepairsStore, useLessonsStore, useTemplatesStore } from '../stores';
 import { useFormatters } from '../composables/useFormatters';
 import { useStatusClasses } from '../composables/useStatusClasses';
 import { useToastStore } from '../stores/toastStore';
@@ -250,6 +266,7 @@ import {
   IconEquipment,
   IconRepairs,
   IconLessons,
+  IconTemplates,
   IconClock,
   IconAlert,
   IconCheck,
@@ -276,18 +293,18 @@ const goTo = (path) => {
 const equipmentStore = useEquipmentStore();
 const repairsStore = useRepairsStore();
 const lessonsStore = useLessonsStore();
-const workTimeStore = useWorkTimeStore();
+const templatesStore = useTemplatesStore();
 const toast = useToastStore();
 
-const { items: equipmentItems } = storeToRefs(equipmentStore);
+const { allEquipment: equipmentItems } = storeToRefs(equipmentStore);
 const { items: repairsItems } = storeToRefs(repairsStore);
 const { items: lessonsItems } = storeToRefs(lessonsStore);
-const { items: workTimeItems } = storeToRefs(workTimeStore);
+const { items: templatesItems } = storeToRefs(templatesStore);
 
 // ============================================
 // КОМПОЗАБЛЫ
 // ============================================
-const { formatDate, formatTime, formatHours } = useFormatters();
+const { formatDate, formatTime } = useFormatters();
 const { getStatusClass } = useStatusClasses();
 
 // ============================================
@@ -319,15 +336,23 @@ onBeforeUnmount(() => {
 // СТАТИСТИКА
 // ============================================
 const stats = computed(() => {
+  // Весь справочник, включая архив. Исправные списанные устройства не считаем исправными.
   const equipment = equipmentItems.value || [];
+  const equipmentOk = equipment.filter(e => e.working_status === 'Исправен' && e.write_off_status !== 'Списан').length;
+  const equipmentWarn = equipment.length - equipmentOk;
+  const equipmentHealth = equipment.length ? Math.round(equipmentOk / equipment.length * 1000) / 10 : 0;
   const repairs = repairsItems.value || [];
   const lessons = lessonsItems.value || [];
-  const workTimes = workTimeItems.value || [];
+  const templates = templatesItems.value || [];
+  const activeTemplates = templates.filter(t => t.is_active === true);
+  const localDate = new Date(now.value);
+  const today = `${localDate.getFullYear()}-${String(localDate.getMonth() + 1).padStart(2, '0')}-${String(localDate.getDate()).padStart(2, '0')}`;
 
   return {
     equipment: equipment.length,
-    equipmentOk: equipment.filter(e => e.working_status === 'Исправен').length,
-    equipmentWarn: equipment.filter(e => e.working_status !== 'Исправен').length,
+    equipmentOk,
+    equipmentWarn,
+    equipmentHealth,
 
     repairs: repairs.length,
     repairsResolved: repairs.filter(r => r.is_resolved).length,
@@ -338,24 +363,28 @@ const stats = computed(() => {
     lessonsCompleted: lessons.filter(l => l.status === 'Проведено').length,
     lessonsCancelled: lessons.filter(l => l.status === 'Отменено').length,
 
-    hours: workTimeStore.totalHours || 0,
-    equipmentUsed: new Set(workTimes.map(w => w.equipment_id)).size,
-    totalStudents: workTimes.reduce((sum, w) => sum + (w.students_count || 0), 0)
+    lessonsToday: lessons.filter(l => String(l.date || '').slice(0, 10) === today && l.status !== 'Отменено').length,
+    templates: templates.length,
+    templatesActive: activeTemplates.length,
+    templateEquipment: new Set(activeTemplates.flatMap(t => Array.isArray(t.equipment_list) ? t.equipment_list : [])
+      .filter(e => e?.equipment_id != null).map(e => String(e.equipment_id))).size
   };
 });
 
+const activeRepairsExpanded = ref(false);
 const activeRepairs = computed(() =>
   repairsItems.value
     .filter(r => !r.is_resolved)
     .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
-    .slice(0, 5)
+    .slice(0, activeRepairsExpanded.value ? undefined : 5)
 );
 
+const resolvedRepairsExpanded = ref(false);
 const resolvedRepairs = computed(() =>
   repairsItems.value
     .filter(r => r.is_resolved)
     .sort((a, b) => new Date(b.resolution_date) - new Date(a.resolution_date))
-    .slice(0, 5)
+    .slice(0, resolvedRepairsExpanded.value ? undefined : 5)
 );
 
 const authStore = useAuthStore();
@@ -382,7 +411,7 @@ const upcomingLessons = computed(() => lessonsItems.value
     // Просроченные: ближайшие к текущему времени; будущие: по возрастанию.
     return overdueA ? lessonTime(b) - lessonTime(a) : lessonTime(a) - lessonTime(b);
   })
-  .slice(0, 5));
+  );
 
 const changeLesson = async (lesson, complete) => {
   if (!canManageLessons.value || busyLesson.value !== null || lesson.status !== 'Запланировано') return;
@@ -411,7 +440,6 @@ const changeLesson = async (lesson, complete) => {
   } finally { busyLesson.value = null; }
 };
 
-const formattedHours = computed(() => formatHours(stats.value.hours));
 
 // ============================================
 // ЗАГРУЗКА
@@ -423,7 +451,7 @@ const loadData = async () => {
       equipmentStore.fetchAll(),
       repairsStore.fetchAll(),
       lessonsStore.fetchAll(),
-      workTimeStore.fetchReport({ start: '2024-01-01', end: '2026-12-31' })
+      templatesStore.fetchAll()
     ]);
   } catch (error) {
     console.error('Error loading dashboard:', error);
@@ -607,9 +635,10 @@ onMounted(loadData);
   color: #5a6a7a;
 }
 
-.detail-badge.ok { background: #e8f0ea; color: #3a6a4a; }
+.detail-badge.ok { background: #dcfce7; color: #166534; font-weight: 600; }
 .detail-badge.resolved { background: #e8f0ea; color: #3a6a4a; }
-.detail-badge.warn { background: #f0ece8; color: #8a6a3a; }
+.detail-badge.warn { background: #fee2e2; color: #991b1b; font-weight: 600; }
+.detail-badge.neutral { background: #e9edf2; color: #475569; }
 .detail-badge.active { background: #f0ece8; color: #8a6a3a; }
 .detail-badge.primary { background: #e8ecf8; color: #3a5a8a; }
 .detail-badge.planned { background: #e8ecf8; color: #3a5a8a; }
@@ -1162,11 +1191,43 @@ onMounted(loadData);
   }
 }
 
-.quick-lesson { align-items: flex-start; padding: 12px 8px; }
-.quick-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 9px; }
-.quick-actions .btn { padding: 6px 12px; font-size: 12px; border-radius: 6px; }
-.quick-complete { background: #e8f4eb; color: #21663b; border: 1px solid #bdddc6; }
-.quick-cancel { background: white; color: #b53b3b; border: 1px solid #e4bcbc; }
-.quick-actions .btn:disabled { opacity: .55; cursor: not-allowed; }
-@media (max-width: 600px) { .quick-lesson .item-content { flex-basis: 100%; } .quick-actions .btn { flex: 1; justify-content: center; } }
+/* Компактный список с независимой вертикальной прокруткой */
+.upcoming-scroll {
+  max-height: 460px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #c2ced9 transparent;
+  padding-right: 6px;
+}
+.upcoming-scroll:focus-visible { outline: 2px solid #8eabc5; outline-offset: 2px; }
+.quick-lesson { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 7px 4px; }
+.quick-lesson .badge-lesson { min-width: 0; }
+.quick-lesson .item-title { font-size: 13px; line-height: 1.25; overflow-wrap: anywhere; }
+.quick-lesson .item-desc, .quick-lesson .item-meta { font-size: 11px; line-height: 1.3; }
+.quick-actions { display: flex; flex-direction: column; gap: 4px; margin: 0; }
+.quick-actions .btn { padding: 4px 9px; min-height: 26px; font-size: 11px; font-weight: 600; line-height: 1.3; border-radius: 5px; justify-content: center; gap: 5px; white-space: nowrap; }
+.quick-actions .quick-icon { width: 13px; height: 13px; flex-shrink: 0; stroke: currentColor; }
+.quick-actions .quick-complete { background: #007bba; color: #fff; border-color: #007bba; }
+.quick-actions .quick-complete:hover:not(:disabled) { background: #005f91; border-color: #005f91; }
+.quick-actions .quick-cancel { background: #fff; color: #007bba; border-color: #007bba; }
+.quick-actions .quick-cancel:hover:not(:disabled) { background: #e3eff9; color: #005f91; border-color: #005f91; }
+.quick-actions .btn:focus-visible { outline: 2px solid #007bba; outline-offset: 2px; }
+.quick-actions .btn:active:not(:disabled) { transform: translateY(1px); }
+.quick-actions .btn:disabled { opacity: .5; cursor: not-allowed; }
+.upcoming-footer { padding: 8px 4px 0; font-size: 12px; color: #6a7a8a; border-top: 1px solid #f0f2f5; }
+@media (max-width: 600px) {
+  .upcoming-scroll { max-height: 360px; }
+  .quick-lesson { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; }
+  .quick-lesson .badge-lesson { grid-column: 1 / -1; justify-self: start; }
+  .quick-actions .btn { padding: 5px 8px; }
+}
+/* Общая исправность оборудования */
+.stat-card:first-child .detail-badge.ok { background: #e3eff9; color: #005580; }
+.stat-card:first-child .detail-badge.warn { background: #fff3cd; color: #856404; }
+.equipment-health { margin-top: 7px; }
+.equipment-health-label { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; color: #64748b; margin-bottom: 4px; }
+.equipment-health-label strong { color: #005580; font-weight: 600; white-space: nowrap; }
+.equipment-health-track { height: 6px; background: #e5edf4; border-radius: 6px; overflow: hidden; }
+.equipment-health-fill { height: 100%; background: #007bba; border-radius: inherit; transition: width .25s ease; }
+@media (max-width: 1275px) { .equipment-health-label { font-size: 10px; } .equipment-health-track { height: 5px; } }
 </style>

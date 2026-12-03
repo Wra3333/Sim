@@ -1,5 +1,5 @@
 <template>
-  <div class="lessons-wrapper">
+  <div ref="lessonsWrapper" class="lessons-wrapper" :class="{ 'is-mobile': isMobile, 'is-narrow': isNarrow }">
     <div class="lessons-main">
       <h2>
         <IconLessons class="title-icon" />
@@ -24,9 +24,16 @@
           <span class="btn-text">Создать занятие</span>
         </button>
 
+        <ShowAllButton
+          v-if="!loading && showPagination"
+          :count="filteredLessons.length"
+          :expanded="showAll"
+          @toggle="toggleShowAll"
+        />
+
         <button
           v-if="isNarrow || isMobile"
-          class="btn btn-outline-secondary btn-mobile-icon"
+          class="btn btn-outline-secondary toolbar-filters btn-mobile-icon"
           :class="{ 'btn-active': mobileFiltersOpen }"
           @click="mobileFiltersOpen = true"
         >
@@ -40,9 +47,9 @@
         </span>
       </div>
 
-      <!-- DESKTOP-ТАБЛИЦА: > 1400px -->
+      <!-- Таблица при достаточной ширине контейнера -->
       <template v-if="!isMobile">
-        <!-- Встроенные фильтры — только на > 1600px -->
+        <!-- Встроенные фильтры на широком контейнере -->
         <div v-if="!isNarrow" class="filters">
           <div class="filters-row">
             <!-- ДАТА ПРОВЕДЕНИЯ — НА ПЕРВОМ МЕСТЕ -->
@@ -144,7 +151,7 @@
         </div>
       </template>
 
-      <!-- MOBILE-КАРТОЧКИ: ≤ 1400px -->
+      <!-- Карточки при узком контейнере -->
       <template v-else>
         <LessonsTableSkeleton v-if="loading" />
 
@@ -167,7 +174,7 @@
       </template>
 
       <Pagination
-        v-if="!loading && showPagination"
+        v-if="!loading && showPagination && !showAll"
         v-model:current-page="currentPage"
         :total-pages="totalPages"
         :loading="loading"
@@ -213,6 +220,9 @@
                   <label>Поиск</label>
                   <input v-model="lessonsFilters.search" type="text" class="form-control" placeholder="Поиск по названию..." />
                 </div>
+                <div class="drawer-advanced-filters">
+                  <LessonsAdvancedFilters />
+                </div>
               </div>
               <div class="drawer-footer">
                 <button class="btn btn-outline-secondary" @click="resetAllFilters">
@@ -229,6 +239,7 @@
         :visible="showForm"
         :lesson="editingItem"
         :duplicate-source="duplicatingItem"
+        :lessons="lessonsItems"
         @close="closeForm"
         @save="onSaved"
       />
@@ -245,13 +256,12 @@
       />
     </div>
 
-    <!-- САЙДБАР: только > 1600px -->
+    <!-- Сайдбар на широком контейнере -->
     <div v-if="!isNarrow && !isMobile" class="lessons-sidebar">
-      <ProblemEquipmentSidebar
+      <LessonsWithoutEquipmentSidebar
+        v-if="!loading"
         :lessons="lessonsItems"
-        :templates="templatesItems"
-        :equipment-list="allEquipment"
-        :limit="3"
+        @edit="openEditForm"
       />
       <LessonsAdvancedFilters />
     </div>
@@ -259,6 +269,8 @@
 </template>
 
 <script setup>
+import ShowAllButton from '../components/ShowAllButton.vue';
+import { includesLessonTeacher } from '../composables/lessonTeachers';
 import { ref, computed, onMounted, onActivated, watch, onBeforeUnmount } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useLessonsStore, useTemplatesStore, useEquipmentStore } from '../stores';
@@ -273,7 +285,7 @@ import LessonFormDrawer from '../components/lessons/LessonFormDrawer.vue';
 import LessonsTableSkeleton from '../components/lessons/LessonsTableSkeleton.vue';
 import ConfirmModal from '../components/ConfirmModal.vue';
 import ProblemLessonsAlert from '../components/ProblemLessonsAlert.vue';
-import ProblemEquipmentSidebar from '../components/ProblemEquipmentSidebar.vue';
+import LessonsWithoutEquipmentSidebar from '../components/lessons/LessonsWithoutEquipmentSidebar.vue';
 import LessonsAdvancedFilters from '../components/lessons/LessonsAdvancedFilters.vue';
 import Pagination from '../components/Pagination.vue';
 import {
@@ -294,34 +306,31 @@ const { items: templatesItems } = storeToRefs(templatesStore);
 const { allEquipment } = storeToRefs(equipmentStore);
 const { filters, pagination, editing } = storeToRefs(uiStore);
 
-// ===== MOBILE (≤1400px) — карточки =====
-const isMobile = ref(false);
-let mediaQuery = null;
+// Адаптация по доступной ширине страницы, включая открытое боковое меню.
+const lessonsWrapper = ref(null);
+const availableWidth = ref(typeof window !== 'undefined' ? window.innerWidth : 0);
+const isMobile = computed(() => availableWidth.value <= 1100);
+const isNarrow = computed(() => availableWidth.value <= 1400);
 const mobileFiltersOpen = ref(false);
+let layoutObserver = null;
 
-const updateIsMobile = (e) => { isMobile.value = e.matches; };
-
-// ===== NARROW (≤1600px) — скрытие сайдбара и встроенных фильтров =====
-const isNarrow = ref(false);
-let narrowQuery = null;
-
-const updateIsNarrow = (e) => { isNarrow.value = e.matches; };
+function updateLayoutWidth() {
+  const width = lessonsWrapper.value?.clientWidth;
+  if (width > 0) availableWidth.value = width;
+}
 
 onMounted(() => {
-  if (typeof window !== 'undefined' && window.matchMedia) {
-    mediaQuery = window.matchMedia('(max-width: 1400px)');
-    isMobile.value = mediaQuery.matches;
-    mediaQuery.addEventListener('change', updateIsMobile);
-
-    narrowQuery = window.matchMedia('(max-width: 1600px)');
-    isNarrow.value = narrowQuery.matches;
-    narrowQuery.addEventListener('change', updateIsNarrow);
+  updateLayoutWidth();
+  if (typeof ResizeObserver !== 'undefined' && lessonsWrapper.value) {
+    layoutObserver = new ResizeObserver(updateLayoutWidth);
+    layoutObserver.observe(lessonsWrapper.value);
   }
+  window.addEventListener('resize', updateLayoutWidth);
 });
-
+onActivated(updateLayoutWidth);
 onBeforeUnmount(() => {
-  if (mediaQuery) mediaQuery.removeEventListener('change', updateIsMobile);
-  if (narrowQuery) narrowQuery.removeEventListener('change', updateIsNarrow);
+  layoutObserver?.disconnect();
+  window.removeEventListener('resize', updateLayoutWidth);
 });
 
 const { openFromUrl } = useUrlSync({
@@ -423,7 +432,7 @@ const filterConfig = {
   specialty: { filterFn: (item, value) => !value || item.specialty === value },
   course: { filterFn: (item, value) => !value || String(item.course) === String(value) },
   participant_type: { filterFn: (item, value) => !value || item.participant_type === value },
-  teacher: { filterFn: (item, value) => !value || item.teacher === value },
+  teacher: { filterFn: (item, value) => includesLessonTeacher(item.teacher, value) },
   search: {
     filterFn: (item, value) => {
       if (!value) return true;
@@ -506,6 +515,11 @@ const uniqueGroups = computed(() => {
   return [...new Set(groups)].sort();
 });
 
+const showAll = ref(false);
+const toggleShowAll = () => {
+  showAll.value = !showAll.value;
+  currentPage.value = 1;
+};
 const pageSize = 7;
 const resetPage = () => { currentPage.value = 1; };
 
@@ -514,11 +528,15 @@ const totalPages = computed(() =>
 );
 
 const paginatedItems = computed(() => {
+  if (showAll.value) return filteredLessons.value;
   const start = (currentPage.value - 1) * pageSize;
   return filteredLessons.value.slice(start, start + pageSize);
 });
 
 const showPagination = computed(() => filteredLessons.value.length > pageSize);
+watch(showPagination, hasPages => {
+  if (!hasPages) showAll.value = false;
+});
 
 const loadData = async () => {
   loading.value = true;
@@ -643,8 +661,8 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.lessons-wrapper { display: flex; gap: 20px; }
-.lessons-main { flex: 1; min-width: 0; }
+.lessons-wrapper { display: flex; gap: 20px; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
+.lessons-main { flex: 1 1 0%; min-width: 0; max-width: 100%; }
 .lessons-sidebar {
   width: 280px; flex-shrink: 0;
   display: flex; flex-direction: column; gap: 12px;
@@ -658,10 +676,11 @@ h2 .title-icon { width: 24px; height: 24px; stroke: #212529; }
 p { color: #6c757d; margin-bottom: 16px; }
 
 .toolbar {
-  display: flex; justify-content: space-between; align-items: center;
+  display: flex; align-items: center;
   margin: 16px 0; gap: 8px; flex-wrap: wrap;
 }
 
+.toolbar-filters, .hotkey-hint { margin-inline-start: auto; }
 .hotkey-hint { font-size: 12px; color: #6c757d; }
 .hotkey-hint kbd {
   background: #f1f3f5; padding: 1px 8px; border-radius: 4px;
@@ -708,7 +727,7 @@ p { color: #6c757d; margin-bottom: 16px; }
 }
 .filter-group .form-control {
   padding: 6px 12px; border: 1px solid #ced4da; border-radius: 6px;
-  font-size: 14px; background: white; width: 100%;
+  font-size: 14px; background: white; width: 100%; min-width: 0; box-sizing: border-box;
 }
 .filter-group .form-control:focus {
   border-color: #80bdff; outline: 0;
@@ -730,7 +749,7 @@ p { color: #6c757d; margin-bottom: 16px; }
   background: white; border-radius: 12px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
   border: 1px solid #e9ecef;
-  overflow: hidden;
+  min-width: 0; max-width: 100%; overflow-x: auto;
 }
 
 .lessons-table {
@@ -764,7 +783,7 @@ p { color: #6c757d; margin-bottom: 16px; }
   cursor: pointer;
   user-select: none;
   transition: background 0.15s;
-  white-space: nowrap;
+  white-space: normal;
 }
 .lessons-table th.sortable:hover { background: #e9ecef; }
 .lessons-table th.sort-active { color: #0d6efd; }
@@ -777,15 +796,15 @@ p { color: #6c757d; margin-bottom: 16px; }
   font-weight: 700;
 }
 
-.col-when      { width: 12%; }
-.col-education { width: 14%; }
-.col-title     { width: 20%; }
-.col-group     { width: 11%; }
-.col-teacher   { width: 13%; }
+.col-when      { width: 11%; }
+.col-education { width: 13%; }
+.col-title     { width: 19%; }
+.col-group     { width: 10%; }
+.col-teacher   { width: 12%; }
 .col-created   { width: 10%; }
-.col-students  { width: 8%; text-align: center; }
-.col-status    { width: 12%; }
-.col-actions   { width: 100px; }
+.col-students  { width: 7%; text-align: center; }
+.col-status    { width: 10%; }
+.col-actions   { width: 8%; }
 
 .lessons-table td:last-child { cursor: default; }
 
@@ -795,7 +814,8 @@ p { color: #6c757d; margin-bottom: 16px; }
 }
 .empty-state .empty-icon { width: 32px; height: 32px; stroke: #6c757d; }
 
-.lessons-cards { display: flex; flex-direction: column; }
+.lessons-cards { display: flex; flex-direction: column; min-width: 0; max-width: 100%; }
+.lessons-cards > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 
 @media (max-width: 1600px) {
   .lessons-table th,
@@ -812,15 +832,15 @@ p { color: #6c757d; margin-bottom: 16px; }
     font-size: 13px;
   }
 
-  .col-when      { width: 12%; }
-  .col-education { width: 15%; }
-  .col-title     { width: 21%; }
-  .col-group     { width: 11%; }
-  .col-teacher   { width: 13%; }
-  .col-created   { width: 11%; }
+  .col-when      { width: 11%; }
+  .col-education { width: 13%; }
+  .col-title     { width: 19%; }
+  .col-group     { width: 10%; }
+  .col-teacher   { width: 12%; }
+  .col-created   { width: 10%; }
   .col-students  { width: 7%; }
-  .col-status    { width: 12%; }
-  .col-actions   { width: 96px; }
+  .col-status    { width: 10%; }
+  .col-actions   { width: 8%; }
 }
 
 .drawer-overlay {
@@ -849,8 +869,9 @@ p { color: #6c757d; margin-bottom: 16px; }
 .drawer-close:hover { color: #212529; }
 .drawer-body {
   padding: 16px 20px; overflow-y: auto; flex: 1;
-  display: flex; flex-direction: column; gap: 12px;
+  display: flex; flex-direction: column; gap: 12px; min-height: 0;
 }
+.drawer-body .filter-group { flex: 0 0 auto; min-width: 0; }
 .drawer-footer {
   display: flex; justify-content: space-between; gap: 8px;
   padding: 14px 20px; border-top: 1px solid #e9ecef; flex-shrink: 0;
@@ -865,8 +886,9 @@ p { color: #6c757d; margin-bottom: 16px; }
 .drawer-slide-enter-from,
 .drawer-slide-leave-to { transform: translateX(100%); }
 
+ .lessons-wrapper.is-mobile { flex-direction: column; }
+.lessons-wrapper.is-mobile .lessons-main { flex: 1 1 auto; width: 100%; }
 @media (max-width: 1400px) {
-  .lessons-wrapper { flex-direction: column; }
 
   .toolbar { align-items: stretch; }
   .toolbar .btn { height: 40px; }
@@ -888,4 +910,43 @@ p { color: #6c757d; margin-bottom: 16px; }
 @media (max-width: 480px) {
   .drawer-window { width: 100vw; max-width: 100vw; }
 }
+
+/* Расширенные фильтры внутри общей выдвижной панели. */
+.drawer-advanced-filters {
+  flex: 0 0 auto;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+  border-top: 1px solid #e9ecef;
+  padding-top: 12px;
+}
+.drawer-advanced-filters :deep(.filter-group) { flex: 0 0 auto; min-width: 0; }
+
+/* Кнопки действий в таблице: две колонки, квадратные кнопки.
+   Мобильные карточки не затрагиваются. */
+.lessons-table :deep(tbody td:last-child) { padding-left: 3px; padding-right: 3px; }
+.lessons-table :deep(tbody td:last-child div:has(> button)),
+.lessons-table :deep(tbody td:last-child div:has(> .btn)) {
+  display: grid !important;
+  grid-template-columns: repeat(2, 28px);
+  gap: 4px;
+  justify-content: center;
+  align-items: center;
+  margin-inline: auto;
+  width: 60px;
+  max-width: 100%;
+}
+.lessons-table :deep(tbody td:last-child button),
+.lessons-table :deep(tbody td:last-child .btn) {
+  box-sizing: border-box;
+  width: 28px !important;
+  min-width: 28px !important;
+  height: 28px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+}
+
 </style>

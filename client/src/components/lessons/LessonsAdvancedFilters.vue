@@ -71,6 +71,7 @@
 </template>
 
 <script setup>
+import { lessonTeacherOptions } from '../../composables/lessonTeachers';
 import { computed } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useLessonsStore } from '../../stores';
@@ -176,12 +177,7 @@ const uniqueCourses = computed(() => {
   return [...new Set(values)].sort((a, b) => Number(a) - Number(b));
 });
 
-const uniqueTeachers = computed(() => {
-  const values = lessonsItems.value
-    .map((l) => l.teacher)
-    .filter((v) => v && v.trim() !== '');
-  return [...new Set(values)].sort();
-});
+const uniqueTeachers = computed(() => lessonTeacherOptions(lessonsItems.value));
 
 // ============================================
 //  СБРОС

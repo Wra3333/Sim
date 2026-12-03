@@ -8,6 +8,10 @@
           <div class="skeleton skeleton-line w-40"></div>
           <div class="skeleton skeleton-line w-60 skeleton-mt"></div>
           <div class="skeleton skeleton-line w-80 skeleton-mt"></div>
+          <template v-if="i === 1">
+            <div class="skeleton skeleton-line w-60 skeleton-mt"></div>
+            <div class="skeleton skeleton-health skeleton-mt"></div>
+          </template>
         </div>
         <div class="skeleton skeleton-arrow"></div>
       </div>
@@ -59,14 +63,15 @@
             <div class="skeleton skeleton-line w-40"></div>
             <div class="skeleton skeleton-line w-20"></div>
           </div>
-          <div class="recent-list">
-            <div v-for="i in 5" :key="`les-${i}`" class="recent-item">
+          <div class="recent-list upcoming-scroll">
+            <div v-for="i in 8" :key="`les-${i}`" class="recent-item quick-lesson">
               <div class="skeleton skeleton-badge-wide"></div>
               <div class="item-content">
                 <div class="skeleton skeleton-line w-70"></div>
                 <div class="skeleton skeleton-line w-50 skeleton-mt"></div>
                 <div class="skeleton skeleton-line w-60 skeleton-mt"></div>
               </div>
+              <div class="skeleton-actions"><div class="skeleton skeleton-button"></div><div class="skeleton skeleton-button"></div></div>
             </div>
           </div>
         </div>
@@ -219,4 +224,19 @@ onBeforeUnmount(() => {
   .stat-card { padding: 10px 12px; }
   .recent { padding: 10px 12px; }
 }
+.skeleton-actions { display: flex; gap: 8px; margin-top: 9px; }
+.skeleton-button { width: 76px; height: 26px; border-radius: 6px; }
+ .upcoming-scroll { max-height: 460px; overflow: hidden; padding-right: 6px; }
+.quick-lesson { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 7px 4px; }
+.quick-lesson .skeleton-badge-wide { width: 80px; height: 18px; }
+.quick-lesson .skeleton-line { height: 10px; }
+.quick-lesson .skeleton-mt { margin-top: 4px; }
+.quick-lesson .skeleton-actions { flex-direction: column; gap: 4px; margin: 0; }
+.quick-lesson .skeleton-button { width: 89px; height: 26px; }
+@media (max-width: 600px) {
+  .upcoming-scroll { max-height: 360px; }
+  .quick-lesson { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; }
+  .quick-lesson .skeleton-badge-wide { grid-column: 1 / -1; }
+}
+.skeleton-health { width: 100%; height: 6px; border-radius: 6px; }
 </style>

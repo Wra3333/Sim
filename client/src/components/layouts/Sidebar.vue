@@ -64,6 +64,16 @@
 
         <router-link
           v-if="authStore.isAdmin"
+          to="/backups"
+          class="nav-link"
+          active-class="active"
+        >
+          <span class="icon"><IconLogs /></span>
+          <span class="nav-text">Резервные копии</span>
+        </router-link>
+
+        <router-link
+          v-if="authStore.isAdmin"
           to="/users"
           class="nav-link"
           active-class="active"

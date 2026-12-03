@@ -10,6 +10,9 @@
       <span v-if="template.description" class="template-desc">
         {{ template.description }}
       </span>
+    <div v-if="Array.isArray(template.tags) && template.tags.length" class="template-meta-tags">
+      <span v-for="tag in template.tags" :key="tag" class="template-meta-tag">#{{ tag }}</span>
+    </div>
     </td>
 
     <td class="discipline-cell">{{ template.discipline || '—' }}</td>
@@ -24,9 +27,7 @@
         >
           {{ item }}
         </span>
-        <span v-if="equipmentCount > 3" class="equipment-tag more">
-          +{{ equipmentCount - 3 }}
-        </span>
+        <button type="button" v-if="equipmentCount > 3" class="equipment-tag more" @click.stop="expanded = !expanded">{{ expanded ? 'Свернуть' : 'Показать все (' + equipmentCount + ')' }}</button>
         <span v-if="equipmentCount === 0" class="no-equipment">—</span>
       </div>
     </td>
@@ -64,7 +65,7 @@
 </template>
 
 <script setup>
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useFormatters } from '../../composables/useFormatters';
 import { useAuthStore } from '../../stores/auth.store';
 import {
@@ -80,6 +81,7 @@ const authStore = useAuthStore();
 // ============================================
 //  PROPS
 // ============================================
+const expanded = ref(false);
 const props = defineProps({
   template: {
     type: Object,
@@ -131,7 +133,7 @@ const isEquipmentProblematic = (eq) => {
 };
 
 const equipmentPreview = computed(() => {
-  return equipmentList.value.slice(0, 3).map(item => {
+  return (expanded.value ? equipmentList.value : equipmentList.value.slice(0, 3)).map(item => {
     const eq = props.allEquipment.find(e => e.id === item.equipment_id);
     if (!eq) return 'Оборудование #' + item.equipment_id;
 
@@ -425,4 +427,7 @@ const isPreviewBroken = (index) => {
   }
   .badge .badge-icon { width: 10px; height: 10px; }
 }
+
+.template-meta-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; min-width: 0; }
+.template-meta-tag { background: #e5eff8; color: #004b76; border-radius: 4px; padding: 2px 6px; font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; max-width: 100%; }
 </style>

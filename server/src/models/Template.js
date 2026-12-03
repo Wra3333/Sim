@@ -18,6 +18,11 @@ const Template = sequelize.define('Template', {
   description: {
     type: DataTypes.TEXT
   },
+  tags: {
+    type: DataTypes.JSONB,
+    allowNull: false,
+    defaultValue: []
+  },
   equipment_list: {
     type: DataTypes.JSONB,
     defaultValue: []

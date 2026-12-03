@@ -64,6 +64,14 @@
           <td @click.stop>
             <div class="table-actions">
               <template v-if="item.is_archived">
+                <button
+                  v-if="authStore.hasRole('admin', 'methodist', 'technician')"
+                  class="btn btn-sm btn-outline-primary"
+                  @click="$emit('edit', item)"
+                  title="Редактировать"
+                >
+                  <IconEdit class="btn-icon" />
+                </button>
                 <!-- Восстановить — admin, technician -->
                 <button
                   v-if="authStore.hasRole('admin', 'technician')"

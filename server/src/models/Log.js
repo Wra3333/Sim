@@ -9,7 +9,7 @@ const Log = sequelize.define('Log', {
   },
   user_id: {
     type: DataTypes.INTEGER,
-    allowNull: false
+    allowNull: true
   },
   user_name: {
     type: DataTypes.STRING(100),

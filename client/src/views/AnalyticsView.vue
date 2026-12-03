@@ -68,7 +68,7 @@
           <div class="filters-row equipment-row">
             <div class="filter-group equipment-filter">
               <label>Оборудование</label>
-              <EquipmentMultiSelect
+              <EquipmentMultiSelect tag-filter
                 :model-value="analyticsFilters.equipmentIds"
                 @update:model-value="(v) => (analyticsFilters.equipmentIds = v)"
                 :equipmentOptions="allEquipment"
@@ -86,15 +86,23 @@
               <div class="stat-label">Используемое оборудование</div>
               <div class="stat-value">{{ usedEquipmentCount }} из {{ equipmentScopeCount }}</div>
               <div class="usage-track"><div :style="{ width: usagePercent + '%' }"></div></div>
-              <div class="stat-label">{{ usagePercent.toLocaleString('ru-RU') }}% {{ selectedMetrics.length ? 'выбранного оборудования' : 'оборудования' }} задействовано</div>
+              <div class="stat-label">{{ usagePercent.toLocaleString('ru-RU') }}% {{ selectedEquipmentIds.size ? 'выбранного оборудования' : 'оборудования' }} задействовано</div>
             </div>
           </div>
           <div class="stat-card summary-card">
             <div class="stat-icon"><IconLessons /></div>
             <div class="stat-info">
-              <div class="stat-label">Проведено занятий с оборудованием</div>
+              <div class="stat-label">Проведено занятий</div>
               <div class="stat-value">{{ uniqueLessonCount }}</div>
-              <div class="stat-label">Уникальные занятия по записям эксплуатации</div>
+              <div class="stat-label">{{ selectedEquipmentIds.size ? 'С выбранным оборудованием' : 'Все проведённые занятия' }}</div>
+            </div>
+          </div>
+          <div class="stat-card summary-card">
+            <div class="stat-icon"><IconLessons /></div>
+            <div class="stat-info">
+              <div class="stat-label">Человеко-часы</div>
+              <div class="stat-value">{{ formatPersonHours(totalPersonHours) }}</div>
+              <div class="stat-label">{{ selectedEquipmentIds.size ? 'По занятиям с выбранным оборудованием' : 'По всем проведённым занятиям' }}</div>
             </div>
           </div>
         </div>
@@ -146,7 +154,7 @@
             <div class="bar-label"><span>{{ m.label }}</span><strong>{{ m.count }}</strong></div>
             <div class="bar-track"><div :style="{ width: (m.count / Math.max(1, detailMetrics.lessons) * 100) + '%' }"></div></div>
           </div>
-          <p class="metric-note">Количество участников суммируется по записям эксплуатации данного оборудования.</p>
+          <p class="metric-note">Количество участников суммируется по уникальным занятиям с данным оборудованием; повторные посещения учитываются.</p>
           </template>
         </section>
         <h3 v-if="!loading && filteredEquipment.length" class="history-heading">Оборудование и история занятий</h3>
@@ -156,7 +164,7 @@
         <div v-else-if="filteredEquipment.length === 0" class="empty-state">
           <IconInbox class="empty-icon" />
           <span>Нет данных</span>
-          <p class="empty-hint">Попробуйте изменить параметры фильтрации</p>
+          <p class="empty-hint">Нет оборудования с проведёнными занятиями по выбранным фильтрам</p>
         </div>
 
         <EquipmentAccordion
@@ -172,8 +180,9 @@
           @toggle-lesson="toggleLesson"
         />
 
-        <Pagination
-          v-if="!loading && showPagination"
+        <button v-if="!loading && showPagination" type="button" class="btn btn-outline-primary btn-sm my-2" @click="showAll = !showAll; currentPage = 1">{{ showAll ? 'Свернуть' : 'Показать все (' + filteredEquipment.length + ')' }}</button>
+      <Pagination
+          v-if="!loading && showPagination && !showAll"
           v-model:current-page="currentPage"
           :total-pages="totalPages"
           :loading="loading"
@@ -228,7 +237,7 @@
 
               <div class="filter-group">
                 <label>Оборудование</label>
-                <EquipmentMultiSelect
+                <EquipmentMultiSelect tag-filter
                   :model-value="analyticsFilters.equipmentIds"
                   @update:model-value="(v) => (analyticsFilters.equipmentIds = v)"
                   :equipmentOptions="allEquipment"
@@ -336,6 +345,7 @@ const currentPage = computed({
   set: (val) => { analyticsPagination.value = { ...analyticsPagination.value, page: val }; }
 });
 
+const showAll = ref(false);
 const pageSize = computed(() => analyticsPagination.value.size || 5);
 
 const activeFiltersCount = computed(() => {
@@ -442,7 +452,7 @@ const metricsById = computed(() => {
     result.set(id, {
       id: eq.id, name: equipmentName(eq), lessons: lessons.length,
       hours: rows.reduce((s, wt) => s + (Number(wt.total_hours) || 0), 0),
-      people: rows.reduce((s, wt) => s + (Number(wt.students_count) || 0), 0),
+      people: lessons.reduce((s, l) => s + (Number(l.students_count) || 0), 0),
       last: dates[dates.length - 1] || '',
       idle: lastAll ? Math.max(0, Math.floor((today - Date.parse(lastAll + 'T00:00:00Z')) / 86400000)) : null,
       days: distinctCount(dates), groups: distinctCount(lessons.map(l => l.group)), teachers: distinctCount(lessons.map(l => l.teacher)),
@@ -453,25 +463,38 @@ const metricsById = computed(() => {
   }
   return result;
 });
-const filteredEquipment = computed(() => {
-  const selected = (analyticsFilters.value.equipmentIds || []).map(String);
-  const hasActivityFilters = ['group','participantType','dateFrom','dateTo','faculty','specialty','course','teacher'].some(k => analyticsFilters.value[k]);
-  return allEquipment.value.filter(eq => {
-    const m = metricsById.value.get(String(eq.id));
-    return selected.length ? selected.includes(String(eq.id)) : !hasActivityFilters || m.lessons > 0;
-  });
+const selectedEquipmentIds = computed(() => new Set((analyticsFilters.value.equipmentIds || []).map(String)));
+const equipmentScope = computed(() => allEquipment.value.filter(eq => !selectedEquipmentIds.value.size || selectedEquipmentIds.value.has(String(eq.id))));
+const filteredEquipment = computed(() => equipmentScope.value.filter(eq => (metricsById.value.get(String(eq.id))?.lessons || 0) > 0));
+const selectedMetrics = computed(() => selectedEquipmentIds.value.size ? filteredEquipment.value.map(eq => metricsById.value.get(String(eq.id))) : []);
+const equipmentScopeCount = computed(() => equipmentScope.value.length);
+const usedEquipmentCount = computed(() => filteredEquipment.value.length);
+const formatPersonHours = value => Number(value || 0).toLocaleString('ru-RU', { maximumFractionDigits: 2 });
+// Без фильтра оборудования учитываем все проведённые занятия, включая занятия без оборудования.
+// При выборе оборудования учитываем только связанные с ним занятия, каждое один раз.
+const summaryLessons = computed(() => {
+  const ids = new Set(filteredWorkTime.value.map(wt => String(wt.lesson_id)));
+  const lessons = selectedEquipmentIds.value.size
+    ? filteredLessons.value.filter(l => ids.has(String(l.id)))
+    : filteredLessons.value;
+  return [...new Map(lessons.map(l => [String(l.id), l])).values()];
 });
-const selectedMetrics = computed(() => (analyticsFilters.value.equipmentIds || []).length ? filteredEquipment.value.map(eq => metricsById.value.get(String(eq.id))) : []);
-const equipmentScopeCount = computed(() => selectedMetrics.value.length || allEquipment.value.length);
-const usedEquipmentCount = computed(() => {
-  const scope = new Set((selectedMetrics.value.length ? selectedMetrics.value : allEquipment.value).map(eq => String(eq.id)));
-  return new Set(filteredWorkTime.value.map(wt => String(wt.equipment_id)).filter(id => scope.has(id))).size;
+const totalPersonHours = computed(() => {
+  const seconds = time => {
+    const parts = String(time || '').match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+    return parts ? Number(parts[1]) * 3600 + Number(parts[2]) * 60 + Number(parts[3] || 0) : NaN;
+  };
+  return summaryLessons.value.reduce((sum, l) => {
+    const duration = (seconds(l.end_time) - seconds(l.start_time)) / 3600;
+    return sum + (Number.isFinite(duration) && duration > 0 ? duration * Math.max(0, Number(l.students_count) || 0) : 0);
+  }, 0);
 });
 const usagePercent = computed(() => equipmentScopeCount.value ? Math.round(usedEquipmentCount.value / equipmentScopeCount.value * 1000) / 10 : 0);
-const uniqueLessonCount = computed(() => distinctCount(filteredWorkTime.value.map(wt => wt.lesson_id)));
+const uniqueLessonCount = computed(() => summaryLessons.value.length);
 const comparisonMax = computed(() => Math.max(1, ...selectedMetrics.value.map(m => m.lessons)));
 const detailMetrics = computed(() => metricsById.value.get(String(detailId.value)));
 watch(filteredEquipment, list => {
+  if (currentPage.value > Math.max(1, Math.ceil(list.length / pageSize.value))) currentPage.value = 1;
   if (!list.some(eq => String(eq.id) === String(detailId.value))) detailId.value = list[0]?.id ?? null;
 }, { immediate: true });
 
@@ -498,9 +521,7 @@ const getEquipmentTotalHours = (equipmentId) => {
 };
 
 const getEquipmentTotalParticipants = (equipmentId) => {
-  return filteredWorkTime.value
-    .filter(wt => String(wt.equipment_id) === String(equipmentId))
-    .reduce((sum, wt) => sum + Number(wt.students_count || 0), 0);
+  return getEquipmentLessons(equipmentId).reduce((sum, l) => sum + (Number(l.students_count) || 0), 0);
 };
 
 const getEquipmentLessons = (equipmentId) => {
@@ -520,6 +541,7 @@ const totalPages = computed(() =>
 );
 
 const paginatedEquipment = computed(() => {
+  if (showAll.value) return filteredEquipment.value;
   const start = (currentPage.value - 1) * pageSize.value;
   return filteredEquipment.value.slice(start, start + pageSize.value);
 });
@@ -904,7 +926,7 @@ onActivated(loadAllData);
 .detail-toggle { margin-bottom:16px; }
 @media(max-width:480px) { .detail-panel { padding:12px; } .metric-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .metric-grid strong { font-size:16px; } }
 
-.summary-grid.stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.summary-grid.stats-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .summary-card { align-items: flex-start; border: 1px solid #dce3eb; }
 .summary-card .stat-info { flex: 1; min-width: 0; }
 .summary-card .stat-value { margin: 5px 0; }

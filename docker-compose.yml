@@ -38,12 +38,15 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD}
       DB_NAME: ${POSTGRES_DB}
       DB_PORT: 5432
+      BACKUP_DIR: /app/backups
+      BACKUP_TIME_ZONE: ${BACKUP_TIME_ZONE:-Asia/Chita}
       JWT_SECRET: ${JWT_SECRET}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
     ports:
       - "127.0.0.1:3000:3000"
     volumes:
       - ./server/uploads:/app/uploads
+      - ./server/backups:/app/backups
     depends_on:
       postgres:
         condition: service_healthy

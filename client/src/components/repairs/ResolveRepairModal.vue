@@ -37,6 +37,7 @@
                 <IconCheck class="option-icon" />
                 Устранено
               </option>
+              <option value="needs_repair">Требуется дальнейший ремонт</option>
               <option value="impossible">
                 <IconTrash class="option-icon" />
                 Невозможно устранить (списание)
@@ -44,6 +45,18 @@
             </select>
           </div>
 
+          <div v-if="!isEditing && !isImpossible" class="form-group">
+            <label>Состояние оборудования после завершения *</label>
+            <select v-model="workingStatus" class="form-control" required>
+              <option value="" disabled>Выберите состояние</option>
+              <option v-if="resolutionStatus === 'resolved'">Исправен</option>
+              <option>Частично неисправен</option>
+              <option>Требует ремонта</option>
+              <option>В ремонте</option>
+            </select>
+            <div v-if="['Требует ремонта', 'В ремонте'].includes(workingStatus)" class="equipment-status-warning" role="alert">⚠ Использование оборудования запрещено. Оборудование нельзя использовать при проведении занятий.</div>
+          </div>
+          <div v-if="!isEditing && isImpossible" class="equipment-status-warning" role="alert">⚠ Использование оборудования запрещено. Оборудование будет отправлено на списание.</div>
           <div class="form-group">
             <label>
               <IconUser class="label-icon" />
@@ -81,12 +94,12 @@
             class="btn" 
             :class="isImpossible ? 'btn-danger' : 'btn-success'"
             @click="confirmResolve" 
-            :disabled="loading || (isImpossible && !writeOffReason.trim())"
+            :disabled="loading || (!isEditing && (isImpossible ? !writeOffReason.trim() : !workingStatus))"
           >
             <IconLoading v-if="loading" class="btn-icon spin" />
             <IconTrash v-else-if="isImpossible" class="btn-icon" />
             <IconCheck v-else class="btn-icon" />
-            {{ loading ? 'Сохранение...' : isImpossible ? 'Списать' : 'Устранить' }}
+            {{ loading ? 'Сохранение...' : isImpossible ? 'На списание' : isEditing ? 'Сохранить' : 'Завершить' }}
           </button>
         </div>
       </div>
@@ -96,7 +109,7 @@
 
 <script setup>
 import { ref, watch, computed } from 'vue';
-import { repairsApi, equipmentApi } from '../../api';
+import { repairsApi } from '../../api';
 import { useToastStore } from '../../stores/toastStore';
 import {
   IconEdit,
@@ -123,6 +136,8 @@ const loading = ref(false);
 const resolvedBy = ref('');
 const resolutionStatus = ref('resolved');
 const writeOffReason = ref('');
+const workingStatus = ref('');
+watch(resolutionStatus, () => { workingStatus.value = ''; });
 
 const isImpossible = computed(() => resolutionStatus.value === 'impossible');
 
@@ -130,6 +145,7 @@ const close = () => {
   resolvedBy.value = '';
   resolutionStatus.value = 'resolved';
   writeOffReason.value = '';
+  workingStatus.value = '';
   emit('close');
 };
 
@@ -144,6 +160,7 @@ const confirmResolve = async () => {
     return;
   }
 
+  if (!props.isEditing && !isImpossible.value && !workingStatus.value) { toast.warning('Выберите состояние оборудования'); return; }
   try {
     loading.value = true;
 
@@ -153,33 +170,14 @@ const confirmResolve = async () => {
       });
       toast.success(' Информация об устранении обновлена');
     } else {
-      if (isImpossible.value) {
-        await repairsApi.resolve(props.repair.id, {
-          resolved_by: resolvedBy.value,
-          resolution_date: new Date().toISOString(),
-          is_resolved: true,
-          resolution_status: 'impossible',
-          write_off_reason: writeOffReason.value
-        });
-
-        await equipmentApi.update(props.repair.equipment_id, {
-          write_off_status: 'На списание',
-          working_status: 'Требует ремонта'
-        });
-        toast.success(' Оборудование отправлено на списание');
-      } else {
-        await repairsApi.resolve(props.repair.id, {
-          resolved_by: resolvedBy.value,
-          resolution_date: new Date().toISOString(),
-          is_resolved: true,
-          resolution_status: 'resolved'
-        });
-
-        await equipmentApi.update(props.repair.equipment_id, {
-          working_status: 'Исправен'
-        });
-        toast.success(' Заявка устранена');
-      }
+      await repairsApi.resolve(props.repair.id, {
+        resolved_by: resolvedBy.value,
+        resolution_date: new Date().toISOString(),
+        resolution_status: resolutionStatus.value,
+        working_status: isImpossible.value ? 'Требует ремонта' : workingStatus.value,
+        ...(isImpossible.value ? { write_off_reason: writeOffReason.value } : {})
+      });
+      toast.success(isImpossible.value ? 'Оборудование отправлено на списание' : 'Заявка закрыта');
     }
 
     emit('resolve');
@@ -196,6 +194,7 @@ watch(() => props.visible, (val) => {
     resolvedBy.value = props.repair.resolved_by || '';
     resolutionStatus.value = 'resolved';
     writeOffReason.value = '';
+  workingStatus.value = '';
   }
 });
 </script>
@@ -409,4 +408,6 @@ textarea.form-control {
   opacity: 0.65;
   cursor: not-allowed;
 }
+
+.equipment-status-warning { margin-top: 8px; padding: 10px 12px; border: 1px solid #e8d49a; border-radius: 6px; background: #fff3cd; color: #856404; font-size: 13px; line-height: 1.4; }
 </style>

@@ -24,9 +24,16 @@
           <span class="btn-text">Создать шаблон</span>
         </button>
 
+        <ShowAllButton
+          v-if="!loading && showPagination"
+          :count="filteredTemplates.length"
+          :expanded="showAll"
+          @toggle="toggleShowAll"
+        />
+
         <button
           v-if="isMobile"
-          class="btn btn-outline-secondary"
+          class="btn btn-outline-secondary toolbar-filters"
           :class="{ 'btn-active': mobileFiltersOpen }"
           @click="mobileFiltersOpen = true"
         >
@@ -63,12 +70,19 @@
           </div>
 
           <div class="filter-group">
+            <label>Метатег</label>
+            <select v-model="templatesFilters.tag" class="form-control">
+              <option value="">Все теги</option>
+              <option v-for="tag in uniqueTags" :key="tag" :value="tag">{{ tag }}</option>
+            </select>
+          </div>
+          <div class="filter-group">
             <label>Поиск</label>
             <input
               v-model="templatesFilters.search"
               type="text"
               class="form-control"
-              placeholder="Поиск по названию..."
+              placeholder="Название, дисциплина, тег..."
             />
           </div>
 
@@ -148,7 +162,7 @@
       </template>
 
       <Pagination
-        v-if="!loading && showPagination"
+        v-if="!loading && showPagination && !showAll"
         v-model:current-page="currentPage"
         :total-pages="totalPages"
         :loading="loading"
@@ -180,8 +194,15 @@
                   </select>
                 </div>
                 <div class="filter-group">
+                  <label>Метатег</label>
+                  <select v-model="templatesFilters.tag" class="form-control">
+                    <option value="">Все теги</option>
+                    <option v-for="tag in uniqueTags" :key="tag" :value="tag">{{ tag }}</option>
+                  </select>
+                </div>
+                <div class="filter-group">
                   <label>Поиск</label>
-                  <input v-model="templatesFilters.search" type="text" class="form-control" placeholder="Поиск по названию..." />
+                  <input v-model="templatesFilters.search" type="text" class="form-control" placeholder="Название, дисциплина, тег..." />
                 </div>
               </div>
               <div class="drawer-footer">
@@ -237,6 +258,7 @@
 </template>
 
 <script setup>
+import ShowAllButton from '../components/ShowAllButton.vue';
 import { ref, computed, onMounted, onActivated, watch, onBeforeUnmount } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useTemplatesStore, useLessonsStore, useEquipmentStore } from '../stores';
@@ -326,7 +348,7 @@ const showForm = computed({
 
 const templatesFilters = computed({
   get: () => filters.value.templates || {
-    status: '', discipline: '', search: '',
+    status: '', discipline: '', search: '', tag: '',
     sortField: 'created_at', sortDirection: 'desc'
   },
   set: (val) => { filters.value.templates = val; }
@@ -368,10 +390,18 @@ const activeFiltersCount = computed(() => {
   if (f.status) n++;
   if (f.discipline) n++;
   if (f.search) n++;
+  if (f.tag) n++;
   return n;
 });
 
+const uniqueTags = computed(() => [...new Set(
+  templatesItems.value.flatMap(item => Array.isArray(item.tags) ? item.tags : [])
+)].sort((a, b) => a.localeCompare(b, 'ru')));
+
 const filterConfig = {
+  tag: {
+    filterFn: (item, value) => !value || (Array.isArray(item.tags) && item.tags.includes(value))
+  },
   status: {
     filterFn: (item, value) => {
       if (!value) return true;
@@ -388,7 +418,8 @@ const filterConfig = {
       if (!value) return true;
       const query = value.toLowerCase().trim();
       return item.title?.toLowerCase().includes(query)
-          || item.discipline?.toLowerCase().includes(query);
+          || item.discipline?.toLowerCase().includes(query)
+          || (Array.isArray(item.tags) && item.tags.some(tag => tag.toLowerCase().includes(query)));
     }
   }
 };
@@ -459,6 +490,11 @@ const toggleDiscipline = (discipline) => {
   resetPage();
 };
 
+const showAll = ref(false);
+const toggleShowAll = () => {
+  showAll.value = !showAll.value;
+  currentPage.value = 1;
+};
 const pageSize = 7;
 const resetPage = () => { currentPage.value = 1; };
 
@@ -467,11 +503,15 @@ const totalPages = computed(() =>
 );
 
 const paginatedItems = computed(() => {
+  if (showAll.value) return filteredTemplates.value;
   const start = (currentPage.value - 1) * pageSize;
   return filteredTemplates.value.slice(start, start + pageSize);
 });
 
 const showPagination = computed(() => filteredTemplates.value.length > pageSize);
+watch(showPagination, hasPages => {
+  if (!hasPages) showAll.value = false;
+});
 
 const loadData = async () => {
   loading.value = true;
@@ -491,6 +531,7 @@ const loadData = async () => {
 
 const resetAllFilters = () => {
   uiStore.resetFilters('templates');
+  uiStore.setFilter('templates', 'tag', '');
   resetPage();
   mobileFiltersOpen.value = false;
 };
@@ -545,7 +586,8 @@ watch(
   [
     () => templatesFilters.value.status,
     () => templatesFilters.value.discipline,
-    () => templatesFilters.value.search
+    () => templatesFilters.value.search,
+    () => templatesFilters.value.tag
   ],
   () => { resetPage(); },
   { deep: true }
@@ -582,10 +624,11 @@ h2 .title-icon { width: 24px; height: 24px; stroke: #212529; }
 p { color: #6c757d; margin-bottom: 16px; }
 
 .toolbar {
-  display: flex; justify-content: space-between; align-items: center;
+  display: flex; align-items: center;
   margin: 16px 0; gap: 8px; flex-wrap: wrap;
 }
 
+.toolbar-filters, .hotkey-hint { margin-inline-start: auto; }
 .hotkey-hint { font-size: 13px; color: #6c757d; }
 .hotkey-hint kbd {
   background: #f1f3f5; padding: 1px 8px; border-radius: 4px;
@@ -790,6 +833,8 @@ p { color: #6c757d; margin-bottom: 16px; }
 .drawer-slide-leave-active { transition: transform 0.25s ease; }
 .drawer-slide-enter-from,
 .drawer-slide-leave-to { transform: translateX(100%); }
+
+.drawer-body .filter-group { flex: 0 0 auto; }
 
 /* ==========================================
    МОБИЛЬНЫЕ — на 1100px

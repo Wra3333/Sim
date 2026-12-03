@@ -1,5 +1,6 @@
 <template>
   <div class="equipment-select">
+    <EquipmentTagFilter v-if="tagFilter" v-model="selectedTag" :items="equipmentOptions" @change="showDropdown = true" />
     <!-- Заголовок со счетчиком выбранных -->
     <div v-if="selectedIds.length > 0" class="selected-summary">
       <span class="summary-label">Выбрано:</span>
@@ -98,7 +99,7 @@
     </div>
 
     <div
-      v-else-if="showDropdown && filteredItems.length === 0 && searchQuery"
+      v-else-if="showDropdown && filteredItems.length === 0 && (searchQuery || selectedTag)"
       class="empty"
     >
       {{ emptyText }}
@@ -112,13 +113,16 @@
 </template>
 
 <script setup>
+import EquipmentTagFilter from './EquipmentTagFilter.vue';
 import { ref, computed, watch, nextTick } from 'vue';
 import { useEquipmentStore } from '../stores';
 
 // ============================================
 //  PROPS / EMITS
 // ============================================
+const selectedTag = ref('');
 const props = defineProps({
+  tagFilter: Boolean,
   modelValue: {
     type: Array,
     default: () => []
@@ -175,7 +179,7 @@ const availableEquipment = computed(() => {
 // Все отфильтрованные по поиску
 const filteredItems = computed(() => {
   const query = searchQuery.value.toLowerCase().trim();
-  const list = availableEquipment.value;
+  const list = selectedTag.value ? availableEquipment.value.filter(eq => eq.tags?.includes(selectedTag.value)) : availableEquipment.value;
 
   if (!query) return list;
 

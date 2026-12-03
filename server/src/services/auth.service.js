@@ -1,3 +1,5 @@
+const { captureChanges } = require('../middlewares/logger.middleware');
+const { Errors: { MoleculerClientError } } = require('moleculer');
 const jwt = require('jsonwebtoken');
 const { User, RefreshToken } = require('../models');
 const { Op } = require('sequelize');
@@ -135,12 +137,10 @@ module.exports = {
       handler: async function (ctx) {
         const { refreshToken } = ctx.params;
 
-        if (refreshToken) {
-          const stored = await RefreshToken.findOne({
-            where: { token: refreshToken }
-          });
-          if (stored) await stored.update({ revoked: true });
-        }
+        const stored = refreshToken && await RefreshToken.findOne({ where: { token: refreshToken } });
+        if (!stored) throw new MoleculerClientError('Требуется токен сессии', 401, 'INVALID_SESSION');
+        ctx.auditUserId = stored.user_id;
+        if (!stored.revoked) await stored.update({ revoked: true });
 
         return { success: true, message: 'Выход выполнен' };
       }
@@ -182,8 +182,9 @@ module.exports = {
     // ME — только для авторизованных
     // ============================================
     me: {
+      roles: VALID_ROLES,
       params: {
-        userId: { type: 'number', integer: true, positive: true }
+        userId: { type: 'number', integer: true, positive: true, convert: true }
       },
       handler: async function (ctx) {
         const requestedId = ctx.params.userId;
@@ -197,7 +198,7 @@ module.exports = {
         const isAdmin = currentUser.role === 'admin';
 
         if (!isSelf && !isAdmin) {
-          throw new Error('Недостаточно прав');
+          throw new MoleculerClientError('Недостаточно прав', 403, 'FORBIDDEN');
         }
 
         const user = await User.findByPk(requestedId, {
@@ -245,6 +246,7 @@ module.exports = {
     list: {
       roles: ['admin'],
       params: {
+        scope: { type: 'enum', values: ['all'], optional: true },
         role: { type: 'enum', values: VALID_ROLES, optional: true },
         is_active: { type: 'boolean', optional: true },
         search: { type: 'string', optional: true, max: 100 },
@@ -270,8 +272,7 @@ module.exports = {
           where,
           attributes: ['id', 'email', 'name', 'role', 'is_active', 'last_login', 'created_at', 'updated_at'],
           order: [['created_at', 'DESC']],
-          limit,
-          offset
+          ...(ctx.params.scope === 'all' ? {} : { limit, offset })
         });
 
         return {
@@ -345,6 +346,7 @@ module.exports = {
           );
         }
 
+        captureChanges(ctx, user, data);
         await user.update(data);
 
         return {
@@ -359,6 +361,7 @@ module.exports = {
     // CHANGE PASSWORD — только для себя
     // ============================================
     changePassword: {
+      roles: VALID_ROLES,
       params: {
         id: { type: 'number', integer: true, positive: true, convert: true },
         oldPassword: { type: 'string', min: 1 },

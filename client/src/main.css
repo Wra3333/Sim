@@ -505,3 +505,23 @@ hr {
     border-radius: 20px;
     font-size: 12px;
 }
+
+.drawer-body {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.drawer-body > .filter-group {
+  flex: 0 0 auto;
+  margin: 0;
+}
+
+.drawer-header,
+.drawer-footer {
+  flex-shrink: 0;
+}

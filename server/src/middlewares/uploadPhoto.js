@@ -1,9 +1,8 @@
+const requestInfo = require('../middlewares/request-info');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
-const jwt = require('jsonwebtoken');
 
-const JWT_SECRET = process.env.JWT_SECRET;
 
 // Папка для хранения фото
 const uploadDir = path.join(__dirname, '../../uploads');
@@ -45,45 +44,16 @@ const photoUpload = multer({
 // ============================================
 // Извлечение meta из JWT (если $ctx пустой)
 // ============================================
-function extractMeta(req) {
-  // 1. Пробуем взять из контекста moleculer-web
-  if (req.$ctx?.meta?.user) {
-    console.log('✅ [uploadPhoto] meta из $ctx');
-    return req.$ctx.meta;
-  }
+const { authorizeUpload } = require('./authorize-upload');
 
-  // 2. Если нет — декодируем токен вручную
-  try {
-    const auth = req.headers.authorization;
-    if (auth && auth.startsWith('Bearer ')) {
-      const token = auth.split(' ')[1];
-      const decoded = jwt.verify(token, JWT_SECRET);
-
-      console.log('✅ [uploadPhoto] meta из JWT:', decoded.email);
-
-      return {
-        user: {
-          id: decoded.id,
-          email: decoded.email,
-          name: decoded.name,
-          role: decoded.role
-        }
-      };
-    }
-  } catch (err) {
-    console.error('❌ [uploadPhoto] Ошибка декодирования токена:', err.message);
-  }
-
-  console.log('❌ [uploadPhoto] meta пустой');
-  return {};
-}
-
-module.exports = (req, res, next) => {
+module.exports = async (req, res, next) => {
   const match = req.url.match(/^\/equipment\/(\d+)\/photo$/);
 
   if (req.method === 'POST' && match) {
     const id = match[1];
 
+    const meta = await authorizeUpload(req, res);
+    if (!meta) return;
     photoUpload.single('photo')(req, res, (err) => {
       if (err) {
         res.writeHead(400, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
@@ -100,7 +70,6 @@ module.exports = (req, res, next) => {
       console.log('📸 [uploadPhoto] Файл сохранен:', req.file.filename);
 
       // ✅ Извлекаем meta — из $ctx или из JWT
-      const meta = extractMeta(req);
 
       req.$service.broker.call(
         'equipment.uploadPhoto',
@@ -108,7 +77,7 @@ module.exports = (req, res, next) => {
           id: Number(id),
           file: req.file
         },
-        { meta }
+        { meta: { ...meta, ...requestInfo(req) } }
       )
       .then(result => {
         res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });

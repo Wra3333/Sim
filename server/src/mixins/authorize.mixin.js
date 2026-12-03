@@ -1,3 +1,5 @@
+const { Errors: { MoleculerClientError } } = require('moleculer');
+
 const ROLE_LABELS = {
   admin: 'Администратор',
   methodist: 'Методист',
@@ -10,7 +12,7 @@ module.exports = {
     // Проверка, что пользователь авторизован
     checkIsAuthenticated(ctx) {
       if (!ctx.meta.user) {
-        throw new Error('Требуется авторизация');
+        throw new MoleculerClientError('Требуется авторизация', 401, 'AUTH_REQUIRED');
       }
     },
 
@@ -24,7 +26,7 @@ module.exports = {
       const userRole = ctx.meta.user?.role;
       if (!userRole || !allowed.includes(userRole)) {
         const allowedLabels = allowed.map(r => ROLE_LABELS[r] || r).join(', ');
-        throw new Error(`Недостаточно прав. Требуется одна из ролей: ${allowedLabels}`);
+        throw new MoleculerClientError(`Недостаточно прав. Требуется одна из ролей: ${allowedLabels}`, 403, 'FORBIDDEN');
       }
     }
   }

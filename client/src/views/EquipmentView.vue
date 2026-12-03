@@ -46,6 +46,17 @@
             <span class="btn-text">Экспорт Excel</span>
           </button>
 
+          <button
+            v-if="!loading && (showPagination || showAllEquipment)"
+            type="button"
+            class="btn show-all-btn"
+            :class="{ 'show-all-active': showAllEquipment }"
+            :aria-pressed="showAllEquipment"
+            @click="toggleShowAll"
+          >
+            {{ showAllEquipment ? 'Свернуть' : 'Показать все (' + filteredEquipment.length + ')' }}
+          </button>
+
           <ViewToggle
             v-if="!isMobile"
             :model-value="equipmentViewMode"
@@ -70,7 +81,7 @@
           class="toolbar-row toolbar-row-primary"
         >
           <button
-            v-if="authStore.hasRole('admin', 'technician')"
+            v-if="authStore.hasRole('admin', 'methodist', 'technician')"
             class="btn btn-mobile-icon"
             :class="showArchived ? 'btn-warning' : 'btn-outline-secondary'"
             @click="toggleArchived"
@@ -96,8 +107,8 @@
 
     <!-- DESKTOP -->
     <div v-if="!isMobile" class="content-with-sidebar" :class="{ 'no-sidebar': isNarrow }">
-      <div class="main-content">
-        <div v-if="!isNarrow && !showArchived" class="filters">
+      <div ref="mainContent" class="main-content">
+        <div v-if="!isNarrow" class="filters">
           <div class="filters-grid">
             <div class="filters-row">
               <div class="filter-group">
@@ -136,6 +147,7 @@
                   :model-value="selectedEquipmentIds"
                   @update:model-value="handleEquipmentSelect"
                   :equipment-options="allEquipmentForSelect"
+                  :only-working="false"
                   placeholder="Введите название или инв. номер..."
                 />
               </div>
@@ -144,8 +156,8 @@
         </div>
 
         <template v-if="loading">
-          <EquipmentTableSkeleton v-if="equipmentViewMode === 'table'" />
-          <EquipmentGridSkeleton v-else />
+          <EquipmentTableSkeleton v-if="equipmentViewMode === 'table'" :rows="pageSize" />
+          <EquipmentGridSkeleton v-else :count="pageSize" />
         </template>
 
         <div v-else-if="filteredEquipment.length === 0" class="empty-state">
@@ -174,12 +186,15 @@
           @photo-click="openEditForm"
         />
 
-        <Pagination
-          v-if="!loading && showPagination"
-          v-model:current-page="currentPage"
-          :total-pages="totalPages"
-          :loading="loading"
-        />
+        <div v-if="!loading && showPagination && !showAllEquipment" class="equipment-pagination-actions">
+          <Pagination
+            v-if="showPagination && !showAllEquipment"
+            v-model:current-page="currentPage"
+            :total-pages="totalPages"
+            :loading="loading"
+          />
+
+        </div>
       </div>
 
       <div v-if="!isNarrow" class="sidebar-filters">
@@ -254,9 +269,9 @@
 
     <!-- MOBILE (≤ 1275px) -->
     <div v-else class="content">
-      <div class="main-content">
+      <div ref="mainContent" class="main-content">
         <template v-if="loading">
-          <EquipmentGridSkeleton />
+          <EquipmentGridSkeleton :count="pageSize" />
         </template>
 
         <div v-else-if="filteredEquipment.length === 0" class="empty-state">
@@ -274,12 +289,15 @@
           @photo-click="openEditForm"
         />
 
-        <Pagination
-          v-if="!loading && showPagination"
-          v-model:current-page="currentPage"
-          :total-pages="totalPages"
-          :loading="loading"
-        />
+        <div v-if="!loading && showPagination && !showAllEquipment" class="equipment-pagination-actions">
+          <Pagination
+            v-if="showPagination && !showAllEquipment"
+            v-model:current-page="currentPage"
+            :total-pages="totalPages"
+            :loading="loading"
+          />
+
+        </div>
       </div>
     </div>
 
@@ -330,6 +348,7 @@
                   :model-value="selectedEquipmentIds"
                   @update:model-value="handleEquipmentSelect"
                   :equipment-options="allEquipmentForSelect"
+                  :only-working="false"
                   placeholder="Введите название или инв. номер..."
                 />
               </div>
@@ -591,10 +610,50 @@ const currentPage = computed({
   set: (val) => { equipmentPagination.value = { ...equipmentPagination.value, page: val }; }
 });
 
-const pageSize = computed({
-  get: () => equipmentPagination.value.size || 6,
-  set: (val) => { equipmentPagination.value = { ...equipmentPagination.value, size: val, page: 1 }; }
+// Используем доступную ширину сетки, а не ширину всего окна.
+// Пороговые значения соответствуют CSS EquipmentCardView.vue.
+const mainContent = ref(null);
+const columnCount = ref(0);
+let gridResizeObserver = null;
+const updateColumnCount = () => {
+  const el = mainContent.value;
+  if (!el || !el.clientWidth) return;
+  const width = el.clientWidth;
+  if (window.matchMedia('(max-width: 1275px)').matches) {
+    columnCount.value = 1;
+    return;
+  }
+  const compact = window.matchMedia('(max-width: 1400px)').matches;
+  const medium = window.matchMedia('(max-width: 1600px)').matches;
+  const minWidth = compact ? 260 : medium ? 280 : 320;
+  const gap = compact ? 12 : medium ? 14 : 16;
+  columnCount.value = Math.max(1, Math.floor((width + gap) / (minWidth + gap)));
+};
+watch(mainContent, (el) => {
+  gridResizeObserver?.disconnect();
+  gridResizeObserver = null;
+  if (!el) return;
+  updateColumnCount();
+  if (typeof ResizeObserver !== 'undefined') {
+    gridResizeObserver = new ResizeObserver(updateColumnCount);
+    gridResizeObserver.observe(el);
+  }
+}, { flush: 'post' });
+onMounted(() => {
+  updateColumnCount();
+  window.addEventListener('resize', updateColumnCount);
 });
+onBeforeUnmount(() => {
+  gridResizeObserver?.disconnect();
+  window.removeEventListener('resize', updateColumnCount);
+});
+const pageSize = computed(() => columnCount.value >= 4 ? 8 : 6);
+const showAllEquipment = ref(false);
+const toggleShowAll = () => {
+  showAllEquipment.value = !showAllEquipment.value;
+  currentPage.value = 1;
+};
+watch(pageSize, () => { currentPage.value = 1; });
 
 // ============================================
 //  VIEW MODE
@@ -681,12 +740,9 @@ const selectedEquipmentIds = computed({
   }
 });
 
+// Поиск по всем состояниям в текущем разделе: активные или архив.
 const allEquipmentForSelect = computed(() =>
-  equipmentStore.allEquipment.filter(eq =>
-    !eq.is_archived &&
-    eq.working_status === 'Исправен' &&
-    eq.write_off_status === 'На балансе'
-  )
+  showArchived.value ? equipmentStore.archivedItems : equipmentStore.items
 );
 
 const handleEquipmentSelect = (ids) => {
@@ -790,6 +846,7 @@ const totalPages = computed(() =>
 );
 
 const paginatedItems = computed(() => {
+  if (showAllEquipment.value) return filteredEquipment.value;
   const start = (currentPage.value - 1) * pageSize.value;
   return filteredEquipment.value.slice(start, start + pageSize.value);
 });
@@ -812,8 +869,8 @@ const loadTags = async () => {
 
 const toggleArchived = () => {
   showArchived.value = !showArchived.value;
-  selectedEquipmentIds.value = [];
-  equipmentFilters.value = { ...equipmentFilters.value, search: '' };
+  showAllEquipment.value = false;
+  resetAllFilters();
   currentPage.value = 1;
 };
 
@@ -830,11 +887,7 @@ const loadEquipment = async () => {
 const openCreateForm = () => uiStore.openCreate('equipment');
 
 const openEditForm = (item) => {
-  if (!item) return;
-  if (item.is_archived) {
-    toast.warning('Нельзя редактировать архивированное оборудование');
-    return;
-  }
+  if (!item || !authStore.hasRole('admin', 'methodist', 'technician')) return;
   uiStore.openEdit('equipment', item.id);
 };
 
@@ -979,9 +1032,15 @@ watch(
     () => equipmentFilters.value.search,
     () => equipmentFilters.value.ids
   ],
-  () => { if (!showArchived.value) currentPage.value = 1; },
+  () => { currentPage.value = 1; },
   { deep: true }
 );
+
+// При фильтрации и перемещении в архив не оставляем пустую последнюю страницу.
+watch(advancedFilters, () => { currentPage.value = 1; }, { deep: true });
+watch([totalPages, loading], () => {
+  if (!loading.value && currentPage.value > totalPages.value) currentPage.value = totalPages.value;
+});
 
 onMounted(async () => {
   await loadEquipment();
@@ -1207,8 +1266,18 @@ onActivated(loadEquipment);
 }
 .drawer-close:hover { color: #212529; }
 .drawer-body {
-  padding: 16px 20px; overflow-y: auto; flex: 1;
+  padding: 16px 20px; overflow-y: auto; flex: 1 1 auto;
+  min-height: 0;
   display: flex; flex-direction: column; gap: 12px;
+  justify-content: flex-start;
+}
+/* Не растягиваем поля фильтров по всей высоте панели. */
+.drawer-body > .filter-group {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+.drawer-body > .drawer-section-title {
+  flex: 0 0 auto;
 }
 .drawer-section-title {
   font-size: 12px; font-weight: 700; text-transform: uppercase;
@@ -1288,7 +1357,7 @@ onActivated(loadEquipment);
 
   .drawer-window { width: 90vw; max-width: 480px; }
   .drawer-header { padding: 16px 18px; }
-  .drawer-body { gap: 16px; padding: 18px 18px 22px; }
+  .drawer-body { gap: 12px; padding: 18px 18px 22px; }
   .drawer-footer {
     padding: 14px 18px 18px; flex-direction: column; gap: 10px;
   }
@@ -1311,5 +1380,27 @@ onActivated(loadEquipment);
   .toolbar-row-primary .btn .btn-text { display: inline; }
   .drawer-window { width: 100vw; max-width: 100vw; }
   .drawer-body { padding: 16px 14px 20px; }
+}
+.equipment-pagination-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+.show-all-btn {
+  color: #007bba;
+  border: 1px solid #007bba;
+  background: white;
+  white-space: nowrap;
+}
+.show-all-btn:hover, .show-all-btn:focus-visible, .show-all-btn.show-all-active {
+  background: #007bba;
+  color: white;
+}
+@media (max-width: 1275px) {
+  .toolbar-row-secondary { flex-wrap: wrap; }
+  .toolbar-row-secondary .show-all-btn { flex: 0 0 auto; min-width: max-content; }
 }
 </style>

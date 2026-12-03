@@ -55,7 +55,7 @@
                 Оборудование
               </label>
               
-              <EquipmentSelect
+              <EquipmentSelect tag-filter
                 v-model="equipmentIds"
                 :equipment-options="allEquipment"
                 placeholder="Выберите оборудование..."
@@ -73,6 +73,12 @@
                 rows="2"
                 placeholder="Дополнительная информация..."
               ></textarea>
+            </div>
+
+            <div class="form-group">
+              <label>Метатеги</label>
+              <TagManager v-if="visible" v-model="form.tags" :all-tags="allExistingTags"
+                placeholder="Введите тег и нажмите Enter..." />
             </div>
 
             <div class="form-group">
@@ -118,6 +124,7 @@
 import { ref, watch, onMounted, computed, onBeforeUnmount } from 'vue';
 import { useEquipmentStore, useTemplatesStore } from '../../stores';
 import { useToastStore } from '../../stores/toastStore';
+import TagManager from '../equipment/TagManager.vue';
 import EquipmentSelect from '../../components/EquipmentSelect.vue';
 import SyncLessonsModal from '../../components/templates/SyncLessonsModal.vue';
 import {
@@ -161,8 +168,13 @@ const form = ref({
   title: '',
   discipline: '',
   description: '',
+  tags: [],
   is_active: true
 });
+
+const allExistingTags = computed(() => [...new Set(
+  templatesStore.items.flatMap(item => Array.isArray(item.tags) ? item.tags : [])
+)].sort((a, b) => a.localeCompare(b, 'ru')));
 
 const allEquipment = computed(() => {
   return equipmentStore.allEquipment || [];
@@ -210,6 +222,7 @@ const resetForm = () => {
     title: '',
     discipline: '',
     description: '',
+    tags: [],
     is_active: true
   };
   equipmentIds.value = [];
@@ -223,6 +236,7 @@ const fillForm = (val) => {
     title: val.title || '',
     discipline: val.discipline || '',
     description: val.description || '',
+    tags: Array.isArray(val.tags) ? [...val.tags] : [],
     is_active: val.is_active !== undefined ? val.is_active : true
   };
   equipmentIds.value = normalizeEquipmentList(val.equipment_list);
@@ -276,6 +290,7 @@ const submit = async () => {
       discipline: form.value.discipline,
       description: form.value.description || '',
       is_active: form.value.is_active,
+      tags: form.value.tags,
       equipment_list: equipmentWithQuantity
     };
 

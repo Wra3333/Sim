@@ -47,7 +47,7 @@ onBeforeUnmount(() => {
   if (mediaQuery) mediaQuery.removeEventListener('change', updateIsMobile);
 });
 
-const count = 6;
+defineProps({ count: { type: Number, default: 6 } });
 </script>
 
 <style scoped>
@@ -96,6 +96,12 @@ const count = 6;
 .w-40 { width: 40%; }
 .w-60 { width: 60%; }
 
+@media (max-width: 1600px) {
+  .equipment-grid { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+}
+@media (max-width: 1400px) {
+  .equipment-grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+}
 @media (max-width: 1275px) {
   .equipment-grid {
     grid-template-columns: 1fr;

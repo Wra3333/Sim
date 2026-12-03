@@ -71,6 +71,14 @@
       <div class="actions" @click.stop>
         <template v-if="equipment.is_archived">
           <button
+            v-if="authStore.hasRole('admin', 'methodist', 'technician')"
+            class="btn btn-sm btn-outline-primary"
+            @click="$emit('edit', equipment)"
+          >
+            <IconEdit class="btn-icon" />
+            Редактировать
+          </button>
+          <button
             v-if="authStore.hasRole('admin', 'technician')"
             class="btn btn-sm btn-success"
             @click="$emit('restore', equipment.id)"

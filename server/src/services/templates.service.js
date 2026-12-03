@@ -1,3 +1,4 @@
+const { captureChanges } = require('../middlewares/logger.middleware');
 const { Template, Lesson, Equipment, WorkTime } = require('../models');
 const { Op } = require('sequelize');
 const AuthorizeMixin = require('../mixins/authorize.mixin');
@@ -28,6 +29,8 @@ const dedupeEquipmentList = (list) => {
   ).values()];
 };
 
+const normalizeTags = (tags) => [...new Set(tags.map(tag => tag.trim()).filter(Boolean))];
+
 module.exports = {
   name: 'templates',
   mixins: [AuthorizeMixin],
@@ -51,6 +54,7 @@ module.exports = {
         title: { type: 'string', required: true, min: 1, max: 255 },
         discipline: { type: 'string', required: true, min: 1, max: 255 },
         description: { type: 'string', optional: true, max: 1000 },
+        tags: { type: 'array', items: 'string', optional: true },
         is_active: { type: 'boolean', default: true },
         equipment_list: {
           type: 'array',
@@ -66,6 +70,7 @@ module.exports = {
       },
       handler: async function(ctx) {
         const data = ctx.params;
+        if (data.tags !== undefined) data.tags = normalizeTags(data.tags);
 
         if (data.equipment_list && data.equipment_list.length > 0) {
           // ✅ Уникальные ID — без дублей
@@ -162,6 +167,7 @@ module.exports = {
         title: { type: 'string', optional: true, min: 1, max: 255 },
         discipline: { type: 'string', optional: true, min: 1, max: 255 },
         description: { type: 'string', optional: true, max: 1000 },
+        tags: { type: 'array', items: 'string', optional: true },
         is_active: { type: 'boolean', optional: true },
         equipment_list: {
           type: 'array',
@@ -177,6 +183,7 @@ module.exports = {
       },
       handler: async function(ctx) {
         const { id, ...data } = ctx.params;
+        if (data.tags !== undefined) data.tags = normalizeTags(data.tags);
 
         const template = await Template.findByPk(id);
         if (!template) throw new Error('Шаблон не найден');
@@ -229,6 +236,7 @@ module.exports = {
         }
 
         data.updated_by = ctx.meta.user?.id;
+        captureChanges(ctx, template, data);
         await template.update(data);
 
         // ✅ Нормализованное сравнение

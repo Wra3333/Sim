@@ -1,9 +1,8 @@
+const requestInfo = require('../middlewares/request-info');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
-const jwt = require('jsonwebtoken');
 
-const JWT_SECRET = process.env.JWT_SECRET;
 
 // Создаём папку если её нет
 const tempDir = path.join(__dirname, '../../uploads/temp');
@@ -43,41 +42,14 @@ const excelUpload = multer({
 // ============================================
 // Извлечение meta из JWT (если $ctx пустой)
 // ============================================
-function extractMeta(req) {
-  if (req.$ctx?.meta?.user) {
-    console.log('✅ [uploadExcel] meta из $ctx');
-    return req.$ctx.meta;
-  }
+const { authorizeUpload } = require('./authorize-upload');
 
-  try {
-    const auth = req.headers.authorization;
-    if (auth && auth.startsWith('Bearer ')) {
-      const token = auth.split(' ')[1];
-      const decoded = jwt.verify(token, JWT_SECRET);
-
-      console.log('✅ [uploadExcel] meta из JWT:', decoded.email);
-
-      return {
-        user: {
-          id: decoded.id,
-          email: decoded.email,
-          name: decoded.name,
-          role: decoded.role
-        }
-      };
-    }
-  } catch (err) {
-    console.error('❌ [uploadExcel] Ошибка декодирования токена:', err.message);
-  }
-
-  console.log('❌ [uploadExcel] meta пустой');
-  return {};
-}
-
-module.exports = (req, res, next) => {
+module.exports = async (req, res, next) => {
   const match = req.url.match(/^\/equipment\/import-excel$/);
 
   if (req.method === 'POST' && match) {
+    const meta = await authorizeUpload(req, res);
+    if (!meta) return;
     excelUpload.single('file')(req, res, (err) => {
       if (err) {
         res.writeHead(400, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
@@ -94,14 +66,13 @@ module.exports = (req, res, next) => {
       console.log('📊 [uploadExcel] Файл сохранен:', req.file.filename);
 
       // ✅ Извлекаем meta — из $ctx или из JWT
-      const meta = extractMeta(req);
 
       req.$service.broker.call(
         'equipment.importExcel',
         {
           file: req.file
         },
-        { meta }
+        { meta: { ...meta, ...requestInfo(req) } }
       )
       .then(result => {
         res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });

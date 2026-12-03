@@ -1,4 +1,5 @@
-const { Log } = require('../models');
+const { actions, getActionLabel } = require('./audit-actions');
+const { Log, User } = require('../models');
 const { Op } = require('sequelize');
 const sequelize = require('../config/database');
 const AuthorizeMixin = require('../mixins/authorize.mixin');
@@ -9,7 +10,7 @@ module.exports = {
 
   // ============================================
   // ХУКИ: проверка ролей для админских экшенов
-  // create — приватный, без проверок (внутренние вызовы)
+  // create — локальный, без проверок (внутренние вызовы)
   // ============================================
   hooks: {
     before: {
@@ -23,17 +24,17 @@ module.exports = {
 
   actions: {
     // ============================================
-    // CREATE — приватный, только внутренние вызовы
+    // CREATE — локальный, только внутренние вызовы
     // ============================================
     create: {
-      visibility: 'private',
+      visibility: 'protected',
       params: {
         user_id: { type: 'number', integer: true, positive: true, optional: true, convert: true },
         user_name: { type: 'string', min: 1, max: 100, optional: true },
         action: { type: 'string', min: 1, max: 50 },
         entity: { type: 'string', min: 1, max: 50 },
         entity_id: { type: 'number', integer: true, positive: true, optional: true, convert: true },
-        details: { type: 'string', optional: true, max: 1000 },
+        details: { type: 'string', optional: true, max: 8192 },
         ip: { type: 'string', optional: true, max: 45 },
         user_agent: { type: 'string', optional: true, max: 255 }
       },
@@ -48,6 +49,7 @@ module.exports = {
     list: {
       roles: ['admin'],
       params: {
+        scope: { type: 'enum', values: ['all'], optional: true },
         user_id: { type: 'number', integer: true, positive: true, optional: true, convert: true },
         action: { type: 'string', optional: true },
         entity: { type: 'string', optional: true },
@@ -57,32 +59,46 @@ module.exports = {
         limit: { type: 'number', integer: true, min: 1, max: 100, default: 20, optional: true, convert: true }
       },
       handler: async ctx => {
-        const { page, limit, user_id, action, entity, date_from, date_to } = ctx.params;
+        const { page = 1, limit = 20, user_id, action, entity, date_from, date_to } = ctx.params;
         const offset = (page - 1) * limit;
 
         const where = {};
         if (user_id) where.user_id = user_id;
-        if (action) where.action = action;
+        if (action && Object.hasOwn(actions, action)) {
+          const [service, method] = action.split('.');
+          const aliases = { importExcel: 'import', exportExcel: 'export', syncLessons: 'sync' };
+          const snake = method.replace(/[A-Z]/g, c => '_' + c.toLowerCase());
+          const legacy = getActionLabel(method, service);
+          where[Op.and] = { entity: service, action: { [Op.in]: [
+            action, method, snake, aliases[method] || method, legacy, 'Ошибка: ' + legacy
+          ] } };
+        } else if (action) where.action = action;
         if (entity) where.entity = entity;
         if (date_from) {
-          where.created_at = { [Op.gte]: new Date(date_from) };
+          where.created_at = { [Op.gte]: new Date(date_from + 'T00:00:00') };
         }
         if (date_to) {
           where.created_at = {
             ...where.created_at,
-            [Op.lte]: new Date(date_to + 'T23:59:59')
+            [Op.lte]: new Date(date_to + 'T23:59:59.999')
           };
         }
 
         const { count, rows } = await Log.findAndCountAll({
           where,
-          order: [['created_at', 'DESC']],
-          limit,
-          offset
+          order: [['created_at', 'DESC'], ['id', 'DESC']],
+          ...(ctx.params.scope === 'all' ? {} : { limit, offset })
         });
 
+        const [users, pairs] = await Promise.all([
+          User.findAll({ attributes: ['id', 'name'], order: [['name', 'ASC'], ['id', 'ASC']], raw: true }),
+          Log.findAll({ attributes: ['entity', 'action'], group: ['entity', 'action'], order: [['entity', 'ASC'], ['action', 'ASC']], raw: true })
+        ]);
         return {
+          users,
+          pairs,
           logs: rows,
+          actions,
           total: count,
           page,
           totalPages: Math.max(1, Math.ceil(count / limit))
@@ -104,7 +120,7 @@ module.exports = {
 
         return await Log.findAll({
           where: { user_id },
-          order: [['created_at', 'DESC']],
+          order: [['created_at', 'DESC'], ['id', 'DESC']],
           limit
         });
       }
@@ -128,7 +144,7 @@ module.exports = {
             entity,
             entity_id
           },
-          order: [['created_at', 'DESC']],
+          order: [['created_at', 'DESC'], ['id', 'DESC']],
           limit
         });
       }
@@ -148,12 +164,12 @@ module.exports = {
 
         const where = {};
         if (date_from) {
-          where.created_at = { [Op.gte]: new Date(date_from) };
+          where.created_at = { [Op.gte]: new Date(date_from + 'T00:00:00') };
         }
         if (date_to) {
           where.created_at = {
             ...where.created_at,
-            [Op.lte]: new Date(date_to + 'T23:59:59')
+            [Op.lte]: new Date(date_to + 'T23:59:59.999')
           };
         }
 

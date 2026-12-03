@@ -1,3 +1,5 @@
+const { uploadRoles } = require('../middlewares/authorize-upload');
+const { captureChanges } = require('../middlewares/logger.middleware');
 const { Equipment, Repair, WorkTime, Lesson, Template, AdditionalFile } = require('../models');
 const { Op } = require('sequelize');
 const path = require('path');
@@ -276,11 +278,15 @@ module.exports = {
           data.archived_at = new Date();
         }
 
-        if (shouldBeRestored(finalWorkingStatus, finalWriteOffStatus) && equipment.is_archived) {
+        // Обычное редактирование вручную архивированной исправной записи не восстанавливает её.
+        // Автовосстановление только при переходе из другого состояния в исправное на балансе.
+        if (shouldBeRestored(finalWorkingStatus, finalWriteOffStatus) && equipment.is_archived &&
+            !shouldBeRestored(equipment.working_status, equipment.write_off_status)) {
           data.is_archived = false;
           data.archived_at = null;
         }
 
+        captureChanges(ctx, equipment, data);
         await equipment.update(data);
         return equipment;
       }
@@ -454,6 +460,7 @@ module.exports = {
         const equipment = await Equipment.findByPk(id);
         if (!equipment) throw new Error('Оборудование не найдено');
 
+        captureChanges(ctx, equipment, { tags });
         await equipment.update({
           tags: tags || [],
           updated_by: ctx.meta.user?.id
@@ -467,7 +474,7 @@ module.exports = {
     // UPLOAD ADDITIONAL FILES — админ, методист, техник
     // ============================================
     uploadAdditionalFiles: {
-      roles: ['admin', 'methodist', 'technician'],
+      roles: uploadRoles,
       params: {
         id: { type: 'number', integer: true, positive: true, convert: true },
         files: { type: 'array', optional: true },
@@ -548,6 +555,27 @@ module.exports = {
     // ============================================
     // DELETE ADDITIONAL FILE — админ, методист, техник
     // ============================================
+    downloadAdditionalFile: {
+      roles: ['admin', 'methodist', 'lab_assistant', 'technician'],
+      params: {
+        id: { type: 'number', positive: true, integer: true, convert: true },
+        file_id: { type: 'number', positive: true, integer: true, convert: true }
+      },
+      handler: async ctx => {
+        const { id, file_id } = ctx.params;
+        const record = await AdditionalFile.findOne({ where: { id: file_id, equipment_id: id } });
+        if (!record) throw new Error('Вложение не найдено');
+        const root = await fs.promises.realpath(ADDITIONAL_DIR);
+        const filename = await fs.promises.realpath(resolveFilePath(root, record.filename));
+        const relative = path.relative(root, filename);
+        if (relative.startsWith('..') || path.isAbsolute(relative)) throw new Error('Недоступное вложение');
+        const file = await fs.promises.open(filename, 'r');
+        ctx.meta.$responseType = 'application/octet-stream';
+        ctx.meta.$responseHeaders = { 'Cache-Control': 'no-store', 'Content-Disposition': 'attachment' };
+        return file.createReadStream();
+      }
+    },
+
     deleteAdditionalFile: {
       roles: ['admin', 'methodist', 'technician'],
       params: {
@@ -624,7 +652,7 @@ module.exports = {
     // UPLOAD PHOTO — админ, методист, техник
     // ============================================
     uploadPhoto: {
-      roles: ['admin', 'methodist', 'technician'],
+      roles: uploadRoles,
       params: {
         id: { type: 'number', integer: true, positive: true, convert: true },
         file: { type: 'any', optional: true }
@@ -700,7 +728,7 @@ module.exports = {
     // IMPORT EXCEL — админ, методист, техник
     // ============================================
     importExcel: {
-      roles: ['admin', 'methodist', 'technician'],
+      roles: uploadRoles,
       params: { file: { type: 'any', optional: true } },
       handler: async ctx => {
         const file = ctx.params.file || ctx.meta.file;

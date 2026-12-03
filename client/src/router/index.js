@@ -52,6 +52,10 @@ const routes = [
         meta: { title: 'Аналитика', roles: ['admin', 'methodist', 'lab_assistant', 'technician'] }
       },
       {
+        path: 'backups', name: 'Backups', component: () => import('../views/BackupsView.vue'),
+        meta: { title: 'Резервные копии', roles: ['admin'] }
+      },
+      {
         path: 'logs', name: 'Logs', component: LogsView,
         meta: { title: 'Журнал', roles: ['admin'] }
       },

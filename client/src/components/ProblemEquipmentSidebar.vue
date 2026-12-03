@@ -55,9 +55,9 @@
             {{ getProblemStatusText(eq) }}
           </span>
         </div>
-        <div v-if="problemEquipment.length > limit" class="show-more" @click="toggleExpand('equipment')">
-          {{ expanded.equipment ? 'Скрыть' : `+ ещё ${problemEquipment.length - limit}` }}
-        </div>
+        <button type="button" v-if="problemEquipment.length > limit" class="btn btn-sm show-more" @click="toggleExpand('equipment')">
+          {{ expanded.equipment ? 'Свернуть' : `Показать все (${problemEquipment.length})` }}
+        </button>
       </div>
     </div>
   </div>

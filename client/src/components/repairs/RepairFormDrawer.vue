@@ -26,13 +26,16 @@
               <IconEquipment class="label-icon" />
               Оборудование *
             </label>
-            <EquipmentMultiSelect
+            <EquipmentMultiSelect tag-filter
+              v-if="!currentRepair"
               v-model="form.equipment_ids"
               :equipment-options="equipmentList"
               placeholder="Введите название или инв. номер..."
-              :max-items="10"
+              :max-items="currentRepair ? 1 : 10"
+              :only-working="false"
             />
-            <small class="text-muted">Можно выбрать несколько устройств</small>
+            <div v-else class="form-control">{{ currentRepair.equipment?.name || equipmentList.find(e => e.id === currentRepair.equipment_id)?.name || currentRepair.equipment_id }}</div>
+            <small class="text-muted">{{ currentRepair ? 'Оборудование заявки не изменяется' : 'Можно выбрать несколько устройств' }}</small>
           </div>
 
           <div class="form-group">
@@ -79,6 +82,17 @@
               <option value="Требуется сервисный инженер">Требуется сервисный инженер</option>
               <option value="Не подлежит ремонту">Не подлежит ремонту</option>
             </select>
+          </div>
+
+          <div class="form-group">
+            <label>Техническое состояние оборудования *</label>
+            <select v-model="form.working_status" class="form-control" required>
+              <option value="" disabled>Выберите состояние</option>
+              <option>Частично неисправен</option>
+              <option>Требует ремонта</option>
+              <option>В ремонте</option>
+            </select>
+            <div v-if="['Требует ремонта', 'В ремонте'].includes(form.working_status)" class="equipment-status-warning" role="alert">⚠ Использование оборудования запрещено. Оборудование нельзя использовать при проведении занятий.</div>
           </div>
 
           <div class="form-actions">
@@ -140,6 +154,7 @@ const form = ref({
   detection_date: '',
   nature_of_malfunction: '',
   detected_by: '',
+  working_status: '',
   repair_possibility: 'Самостоятельно'
 });
 
@@ -205,6 +220,7 @@ const fillForm = (data) => {
     detection_date: toDateTimeLocal(data.detection_date),
     nature_of_malfunction: data.nature_of_malfunction || '',
     detected_by: data.detected_by || '',
+    working_status: ['Частично неисправен', 'Требует ремонта', 'В ремонте'].includes(data.equipment?.working_status) ? data.equipment.working_status : '',
     repair_possibility: data.repair_possibility || 'Самостоятельно'
   };
 };
@@ -218,7 +234,8 @@ const resetForm = () => {
     detection_date: getCurrentDateTimeLocal(),
     nature_of_malfunction: '',
     detected_by: '',
-    repair_possibility: 'Самостоятельно'
+    working_status: '',
+  repair_possibility: 'Самостоятельно'
   };
 };
 
@@ -264,6 +281,8 @@ const submit = async () => {
     return;
   }
 
+  if (!form.value.working_status) { toast.warning('Выберите состояние оборудования'); return; }
+
   try {
     loading.value = true;
 
@@ -276,10 +295,12 @@ const submit = async () => {
       detection_date: detectionDate,
       nature_of_malfunction: form.value.nature_of_malfunction,
       detected_by: form.value.detected_by,
+      working_status: form.value.working_status,
       repair_possibility: form.value.repair_possibility
     };
 
     if (currentRepair.value) {
+      delete payload.equipment_ids;
       await repairsApi.update(currentRepair.value.id, payload);
       toast.success('Заявка обновлена');
     } else {
@@ -575,4 +596,6 @@ textarea.form-control {
     justify-content: center;
   }
 }
+
+.equipment-status-warning { margin-top: 8px; padding: 10px 12px; border: 1px solid #e8d49a; border-radius: 6px; background: #fff3cd; color: #856404; font-size: 13px; line-height: 1.4; }
 </style>

@@ -1,5 +1,6 @@
 <template>
   <div class="multi-select-wrapper">
+    <EquipmentTagFilter v-if="tagFilter" v-model="selectedTag" :items="equipmentOptions" @change="showDropdown = true" />
     <!-- Поле ввода -->
     <div class="input-wrapper">
       <input
@@ -89,16 +90,19 @@
       </div>
     </div>
 
-    <div v-if="showDropdown && filteredItems.length === 0 && searchQuery" class="empty">
+    <div v-if="showDropdown && filteredItems.length === 0 && (searchQuery || selectedTag)" class="empty">
       <span>{{ emptyText }}</span>
     </div>
   </div>
 </template>
 
 <script setup>
+import EquipmentTagFilter from './EquipmentTagFilter.vue';
 import { ref, computed, nextTick } from 'vue';
 
+const selectedTag = ref('');
 const props = defineProps({
+  tagFilter: Boolean,
   modelValue: {
     type: Array,
     default: () => []
@@ -143,7 +147,7 @@ const availableEquipment = computed(() => {
 // Все отфильтрованные по поиску
 const filteredItems = computed(() => {
   const query = searchQuery.value.toLowerCase().trim();
-  let list = availableEquipment.value;
+  const list = selectedTag.value ? availableEquipment.value.filter(eq => eq.tags?.includes(selectedTag.value)) : availableEquipment.value;
   if (!query) return list;
   return list.filter(eq =>
     (eq.name || '').toLowerCase().includes(query) ||

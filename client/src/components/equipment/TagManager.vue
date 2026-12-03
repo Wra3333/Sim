@@ -48,7 +48,7 @@
         class="tag-item"
       >
         #{{ tag }}
-        <button class="tag-remove" @click="removeTag(tag)">×</button>
+        <button type="button" class="tag-remove" @click="removeTag(tag)">×</button>
       </span>
       <span v-if="!localTags || localTags.length === 0" class="no-tags">
         Теги не добавлены

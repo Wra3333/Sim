@@ -1,3 +1,4 @@
+const { captureChanges } = require('../middlewares/logger.middleware');
 const { Lesson, Template, WorkTime, Equipment } = require('../models');
 const { Op } = require('sequelize');
 const AuthorizeMixin = require('../mixins/authorize.mixin');
@@ -307,6 +308,7 @@ module.exports = {
         if (data.course !== undefined) data.course = data.course || null;
 
         data.updated_by = ctx.meta.user?.id;
+        captureChanges(ctx, lesson, data);
         await lesson.update(data);
 
         const newStatus = data.status || lesson.status;

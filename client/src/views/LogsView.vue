@@ -51,48 +51,17 @@
       <div class="filters-row">
         <div class="filter-group">
           <label>Пользователь</label>
-          <input
-            v-model="filters.user_id"
-            type="number"
-            class="form-control"
-            placeholder="ID пользователя"
-          />
+          <select v-model="filters.user_id" class="form-control">
+              <option value="">Все пользователи</option>
+              <option v-for="user in userOptions" :key="user.id" :value="user.id">{{ user.name }} (ID {{ user.id }})</option>
+            </select>
         </div>
 
         <div class="filter-group">
           <label>Действие</label>
           <select v-model="filters.action" class="form-control">
             <option value="">Все действия</option>
-            <optgroup label="Авторизация">
-              <option value="login">Вход</option>
-              <option value="logout">Выход</option>
-              <option value="register">Регистрация</option>
-              <option value="change_password">Смена пароля</option>
-              <option value="refresh">Обновление токена</option>
-            </optgroup>
-            <optgroup label="Оборудование">
-              <option value="create">Создание</option>
-              <option value="update">Обновление</option>
-              <option value="delete">Удаление</option>
-              <option value="import">Импорт</option>
-              <option value="export">Экспорт</option>
-              <option value="upload_photo">Загрузка фото</option>
-              <option value="delete_photo">Удаление фото</option>
-            </optgroup>
-            <optgroup label="Занятия">
-              <option value="complete">Завершение</option>
-            </optgroup>
-            <optgroup label="Ремонты">
-              <option value="resolve">Закрытие заявки</option>
-            </optgroup>
-            <optgroup label="Шаблоны">
-              <option value="add_equipment">Добавление оборудования</option>
-              <option value="remove_equipment">Удаление оборудования</option>
-              <option value="sync">Синхронизация</option>
-            </optgroup>
-            <optgroup label="Ошибки">
-              <option value="error">Ошибка</option>
-            </optgroup>
+            <option v-for="(label, id) in actionOptions" :key="id" :value="id">{{ label }}</option>
           </select>
         </div>
 
@@ -100,13 +69,7 @@
           <label>Сущность</label>
           <select v-model="filters.entity" class="form-control">
             <option value="">Все сущности</option>
-            <option value="auth">Авторизация</option>
-            <option value="equipment">Оборудование</option>
-            <option value="lessons">Занятия</option>
-            <option value="templates">Шаблоны</option>
-            <option value="repairs">Ремонты</option>
-            <option value="worktime">Время работы</option>
-            <option value="logs">Логи</option>
+            <option v-for="entity in entities" :key="entity" :value="entity">{{ getEntityLabel(entity) }}</option>
           </select>
         </div>
 
@@ -137,13 +100,6 @@
         <div class="stat-info">
           <div class="stat-value">{{ total }}</div>
           <div class="stat-label">Всего записей</div>
-        </div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-icon"><IconUser /></div>
-        <div class="stat-info">
-          <div class="stat-value">{{ uniqueUsers }}</div>
-          <div class="stat-label">Пользователей</div>
         </div>
       </div>
       <div class="stat-card">
@@ -198,7 +154,7 @@
               </td>
               <td class="cell-action">
                 <span class="badge" :class="getActionClass(log.action)">
-                  {{ log.action }}
+                  {{ actionLabel(log) }}
                 </span>
               </td>
               <td class="cell-entity">
@@ -245,14 +201,16 @@
           v-for="log in logs"
           :key="log.id"
           :log="log"
+          :label="actionLabel(log)"
           @open-details="openDetails"
         />
       </div>
     </template>
 
     <!-- ПАГИНАЦИЯ -->
+    <button v-if="showPagination" class="btn btn-outline-primary btn-sm my-2" @click="showAll = !showAll; applyFilters()">{{ showAll ? 'Свернуть' : 'Показать все (' + total + ')' }}</button>
     <Pagination
-      v-if="showPagination"
+      v-if="showPagination && !showAll"
       v-model:current-page="currentPage"
       :total-pages="totalPages"
       :loading="loading"
@@ -275,62 +233,25 @@
             <div class="drawer-body">
               <div class="filter-group">
                 <label>Пользователь (ID)</label>
-                <input
-                  v-model="filters.user_id"
-                  type="number"
-                  class="form-control"
-                  placeholder="ID пользователя"
-                />
+                <select v-model="filters.user_id" class="form-control">
+              <option value="">Все пользователи</option>
+              <option v-for="user in userOptions" :key="user.id" :value="user.id">{{ user.name }} (ID {{ user.id }})</option>
+            </select>
               </div>
 
               <div class="filter-group">
                 <label>Действие</label>
                 <select v-model="filters.action" class="form-control">
                   <option value="">Все действия</option>
-                  <optgroup label="Авторизация">
-                    <option value="login">Вход</option>
-                    <option value="logout">Выход</option>
-                    <option value="register">Регистрация</option>
-                    <option value="change_password">Смена пароля</option>
-                    <option value="refresh">Обновление токена</option>
-                  </optgroup>
-                  <optgroup label="Оборудование">
-                    <option value="create">Создание</option>
-                    <option value="update">Обновление</option>
-                    <option value="delete">Удаление</option>
-                    <option value="import">Импорт</option>
-                    <option value="export">Экспорт</option>
-                    <option value="upload_photo">Загрузка фото</option>
-                    <option value="delete_photo">Удаление фото</option>
-                  </optgroup>
-                  <optgroup label="Занятия">
-                    <option value="complete">Завершение</option>
-                  </optgroup>
-                  <optgroup label="Ремонты">
-                    <option value="resolve">Закрытие заявки</option>
-                  </optgroup>
-                  <optgroup label="Шаблоны">
-                    <option value="add_equipment">Добавление оборудования</option>
-                    <option value="remove_equipment">Удаление оборудования</option>
-                    <option value="sync">Синхронизация</option>
-                  </optgroup>
-                  <optgroup label="Ошибки">
-                    <option value="error">Ошибка</option>
-                  </optgroup>
-                </select>
+                  <option v-for="(label, id) in actionOptions" :key="id" :value="id">{{ label }}</option>
+          </select>
               </div>
 
               <div class="filter-group">
                 <label>Сущность</label>
                 <select v-model="filters.entity" class="form-control">
                   <option value="">Все сущности</option>
-                  <option value="auth">Авторизация</option>
-                  <option value="equipment">Оборудование</option>
-                  <option value="lessons">Занятия</option>
-                  <option value="templates">Шаблоны</option>
-                  <option value="repairs">Ремонты</option>
-                  <option value="worktime">Время работы</option>
-                  <option value="logs">Логи</option>
+                  <option v-for="entity in entities" :key="entity" :value="entity">{{ getEntityLabel(entity) }}</option>
                 </select>
               </div>
 
@@ -378,7 +299,7 @@
                 <span class="detail-label">Действие:</span>
                 <span class="detail-value">
                   <span class="badge" :class="getActionClass(selectedLog.action)">
-                    {{ selectedLog.action }}
+                    {{ actionLabel(selectedLog) }}
                   </span>
                 </span>
               </div>
@@ -426,15 +347,7 @@
               <span class="duration-value">{{ getDetailsDuration(selectedLog.details) }}</span>
             </div>
 
-            <div class="json-section">
-              <div class="json-header" @click="showJson = !showJson">
-                <span>JSON (сырые данные)</span>
-                <span class="toggle-icon">{{ showJson ? '▼' : '▶' }}</span>
-              </div>
-              <div v-if="showJson" class="json-body">
-                <pre class="json-content">{{ formatDetails(selectedLog.details) }}</pre>
-              </div>
-            </div>
+            <div class="detail-item"><span class="detail-label">Браузер</span>{{ selectedLog.user_agent || "—" }}</div>
           </div>
         </div>
       </div>
@@ -461,7 +374,7 @@ import { useToastStore } from '../stores/toastStore';
 import { useFormatters } from '../composables/useFormatters';
 import {
   IconLogs, IconTrash, IconRefresh, IconReset, IconSearch,
-  IconList, IconUser, IconCalendar, IconLoading, IconEye,
+  IconList, IconCalendar, IconLoading, IconEye,
   IconFilter
 } from '../components/icons';
 
@@ -513,13 +426,28 @@ const loading = ref(false);
 const total = ref(0);
 const currentPage = ref(1);
 const pageSize = 8;
+const showAll = ref(false);
+const userOptions = ref([]);
+const pairs = ref([]);
+const entities = computed(() => [...new Set(pairs.value.map(row => row.entity))]);
+const actionOptions = computed(() => Object.fromEntries(pairs.value
+  .filter(row => !filters.value.entity || filters.value.entity === row.entity)
+  .map(row => [row.action, actionLabel(row)])));
+
+const actionLabels = ref({});
+const actionLabel = log => {
+  const legacy = { change_password: 'changePassword', import: 'importExcel', export: 'exportExcel', sync: 'syncLessons' };
+  const method = legacy[log.action] || log.action.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
+  const prefix = parseDetails(log.details)?.success === false && !log.action.startsWith('Ошибка') ? 'Ошибка: ' : '';
+  return prefix + (actionLabels.value[log.action] || actionLabels.value[log.entity + '.' + method] || log.action);
+};
 const totalPages = ref(1);
 const showCleanupModal = ref(false);
 const cleanupMessage = ref('');
 
 const selectedLog = ref(null);
 const showParams = ref(false);
-const showJson = ref(false);
+
 
 // ============================================
 //  ФИЛЬТРЫ
@@ -545,11 +473,6 @@ const activeFiltersCount = computed(() => {
 // ============================================
 //  СТАТИСТИКА
 // ============================================
-const uniqueUsers = computed(() => {
-  const users = new Set(logs.value.map((l) => l.user_id).filter(Boolean));
-  return users.size;
-});
-
 const uniqueEntities = computed(() => {
   const entities = new Set(logs.value.map((l) => l.entity).filter(Boolean));
   return entities.size;
@@ -562,17 +485,23 @@ const todayLogs = computed(() => {
   ).length;
 });
 
+watch(() => filters.value.entity, () => {
+  if (!Object.hasOwn(actionOptions.value, filters.value.action)) filters.value.action = '';
+});
 const showPagination = computed(() => totalPages.value > 1);
 
 // ============================================
 //  ЗАГРУЗКА
 // ============================================
+let requestNumber = 0;
 const loadLogs = async () => {
+  const request = ++requestNumber;
   loading.value = true;
   try {
     const params = {
       page: currentPage.value,
       limit: pageSize,
+      ...(showAll.value ? { scope: 'all' } : {}),
       ...filters.value
     };
 
@@ -583,6 +512,10 @@ const loadLogs = async () => {
     });
 
     const res = await logsApi.getAll(params);
+    if (request !== requestNumber) return;
+    userOptions.value = res.data.users;
+    pairs.value = res.data.pairs;
+    actionLabels.value = res.data.actions || {};
     logs.value = res.data.logs || [];
     total.value = res.data.total || 0;
     totalPages.value = res.data.totalPages || 1;
@@ -590,13 +523,13 @@ const loadLogs = async () => {
     console.error('Ошибка загрузки логов:', error);
     toast.error('Ошибка загрузки логов');
   } finally {
-    loading.value = false;
+    if (request === requestNumber) loading.value = false;
   }
 };
 
 const applyFilters = () => {
-  currentPage.value = 1;
-  loadLogs();
+  if (currentPage.value === 1) loadLogs();
+  else currentPage.value = 1;
 };
 
 const applyFiltersAndClose = () => {
@@ -612,8 +545,8 @@ const resetAllFilters = () => {
     date_from: '',
     date_to: ''
   };
-  currentPage.value = 1;
-  loadLogs();
+  if (currentPage.value === 1) loadLogs();
+  else currentPage.value = 1;
   mobileFiltersOpen.value = false;
 };
 
@@ -623,7 +556,6 @@ const resetAllFilters = () => {
 const openDetails = (log) => {
   selectedLog.value = log;
   showParams.value = false;
-  showJson.value = false;
   document.body.style.overflow = 'hidden';
 };
 
@@ -667,8 +599,18 @@ const parseDetails = (details) => {
 const getDetailsParams = (details) => {
   const parsed = parseDetails(details);
   if (!parsed) return null;
-  const { action, duration, success, error, ...params } = parsed;
-  return Object.keys(params).length === 0 ? null : params;
+  const rows = {};
+  if (typeof parsed.success === 'boolean') rows.result = parsed.success ? 'Успешно' : 'Ошибка';
+  for (const key of ['file_id', 'deletedCount', 'created', 'errors', 'records', 'archivedCount', 'updated', 'skipped', 'count']) {
+    if (typeof parsed[key] === 'number') rows[key] = parsed[key];
+  }
+  for (const [key, value] of Object.entries(parsed.params || {})) {
+    if (formatParamKey(key) !== key && !['photo','file'].includes(key) && typeof value !== 'object') rows[key] = value;
+  }
+  for (const [key, change] of Object.entries(parsed.changes || {})) {
+    rows[key] = formatParamValue(change.before) + ' → ' + formatParamValue(change.after);
+  }
+  return Object.keys(rows).length ? rows : null;
 };
 
 const getDetailsDuration = (details) => {
@@ -681,6 +623,19 @@ const getDetailsDuration = (details) => {
 // ============================================
 const formatParamKey = (key) => {
   const labels = {
+    result: 'Результат',
+    archive: 'Файл резервной копии',
+    safetyCopy: 'Копия перед восстановлением',
+    enabled: 'Расписание включено',
+    time: 'Время резервного копирования',
+    tags: 'Метатеги',
+    deletedCount: 'Удалено записей',
+    file_id: 'ID файла',
+    role: 'Роль',
+    count: 'Количество',
+    updated: 'Обновлено',
+    skipped: 'Пропущено',
+    archivedCount: 'Архивировано',
     id: 'ID',
     user_id: 'ID пользователя',
     email: 'Email',
@@ -746,15 +701,6 @@ const formatParamValue = (value) => {
   return String(value);
 };
 
-const formatDetails = (details) => {
-  try {
-    return typeof details === 'string'
-      ? JSON.stringify(JSON.parse(details), null, 2)
-      : JSON.stringify(details, null, 2);
-  } catch {
-    return details;
-  }
-};
 
 // ============================================
 //  ВСПОМОГАТЕЛЬНЫЕ
@@ -790,6 +736,7 @@ const getEntityLabel = (entity) => {
     lessons: 'Занятия',
     templates: 'Шаблоны',
     repairs: 'Ремонты',
+    backups: 'Резервные копии',
     worktime: 'Время работы',
     logs: 'Логи'
   };
@@ -981,7 +928,7 @@ onMounted(loadLogs);
    ============================================ */
 .stats-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 16px;
   margin-bottom: 20px;
 }
@@ -1263,6 +1210,7 @@ onMounted(loadLogs);
   padding: 16px 20px; overflow-y: auto; flex: 1;
   display: flex; flex-direction: column; gap: 12px;
 }
+.drawer-body .filter-group { flex: 0 0 auto; min-width: 0; }
 .drawer-footer {
   display: flex; justify-content: space-between; gap: 8px;
   padding: 14px 20px; border-top: 1px solid #e9ecef; flex-shrink: 0;

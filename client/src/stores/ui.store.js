@@ -61,10 +61,10 @@ export const useUiStore = defineStore('ui', {
 
     pagination: {
       equipment: { page: 1, size: 6 },
-      lessons: { page: 1, size: 7 },
-      repairs: { page: 1, size: 8 },
-      templates: { page: 1, size: 7 },
-      analytics: { page: 1, size: 7 }
+      lessons: { page: 1, size: 15 },
+      repairs: { page: 1, size: 10 },
+      templates: { page: 1, size: 12 },
+      analytics: { page: 1, size: 15 }
     },
 
     editing: {

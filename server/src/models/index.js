@@ -30,7 +30,7 @@ RefreshToken.belongsTo(User, {
 User.hasMany(Log, {
   foreignKey: 'user_id',
   as: 'logs',
-  onDelete: 'CASCADE',      // ✅ логи удаляются с юзером
+  onDelete: 'SET NULL',
   onUpdate: 'CASCADE'
 });
 Log.belongsTo(User, {

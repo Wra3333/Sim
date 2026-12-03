@@ -44,14 +44,11 @@
           <span class="file-size">{{ formatFileSize(file.size) }}</span>
         </div>
         <div class="file-actions">
-          <a
-            :href="getAdditionalFileUrl(file.filename)"
-            target="_blank"
+          <button type="button"
             class="btn btn-sm btn-outline-primary"
-            download
-          >
+           @click.stop="downloadAttachment(equipmentId, file)">
             Скачать
-          </a>
+          </button>
           <button
             class="btn btn-sm btn-outline-danger"
             @click="confirmDelete(file.id)"
@@ -74,9 +71,10 @@
 </template>
 
 <script setup>
+import { downloadAttachment } from './downloadAttachment';
 import { ref } from 'vue';
 import { equipmentApi } from '../../api';
-import { getAdditionalFileUrl } from '../../config';
+
 import ConfirmModal from '../ConfirmModal.vue';
 
 const props = defineProps({

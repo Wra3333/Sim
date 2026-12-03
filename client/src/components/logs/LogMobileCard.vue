@@ -2,7 +2,7 @@
   <div class="log-mobile-card" @click="$emit('open-details', log)">
     <div class="card-header">
       <span class="log-id">#{{ log.id }}</span>
-      <span class="badge" :class="actionClass">{{ log.action }}</span>
+      <span class="badge" :class="actionClass">{{ label || log.action }}</span>
     </div>
 
     <div class="card-row">
@@ -46,6 +46,7 @@ import { useFormatters } from '../../composables/useFormatters';
 import { IconEye } from '../icons';
 
 const props = defineProps({
+  label: String,
   log: { type: Object, required: true }
 });
 
@@ -84,6 +85,7 @@ const entityLabel = computed(() => {
     lessons: 'Занятия',
     templates: 'Шаблоны',
     repairs: 'Ремонты',
+    backups: 'Резервные копии',
     worktime: 'Время работы',
     logs: 'Логи'
   };

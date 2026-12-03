@@ -1,8 +1,24 @@
+const { captureChanges } = require('../middlewares/logger.middleware');
 const { Repair, Equipment, Lesson } = require('../models');
 const { Op } = require('sequelize');
 const AuthorizeMixin = require('../mixins/authorize.mixin');
 
 const VALID_REPAIR_POSSIBILITIES = ['Самостоятельно', 'Требуется сервисный инженер', 'Не подлежит ремонту'];
+const FAULT_STATUSES = ['Частично неисправен', 'Требует ремонта', 'В ремонте'];
+const WORKING_STATUSES = ['Исправен', ...FAULT_STATUSES];
+const blocked = status => ['Требует ремонта', 'В ремонте'].includes(status);
+async function setEquipmentStatus(equipment, status, transaction, writeOff) {
+  const balance = writeOff || equipment.write_off_status;
+  const data = { working_status: status };
+  if (writeOff) data.write_off_status = writeOff;
+  if (blocked(status) || balance !== 'На балансе') {
+    if (!equipment.is_archived) Object.assign(data, { is_archived: true, archived_at: new Date() });
+  } else if (equipment.is_archived && blocked(equipment.working_status) && equipment.write_off_status === 'На балансе') {
+    Object.assign(data, { is_archived: false, archived_at: null });
+  }
+  await equipment.update(data, { transaction });
+}
+
 const VALID_RESOLUTION_STATUSES = ['resolved', 'needs_repair', 'impossible'];
 
 module.exports = {
@@ -26,6 +42,7 @@ module.exports = {
       roles: ['admin', 'methodist', 'technician'],
       params: {
         equipment_ids: { type: 'array', items: 'number', min: 1 },
+        working_status: { type: 'enum', values: FAULT_STATUSES },
         detection_date: {
           type: 'string',
           required: true,
@@ -42,13 +59,14 @@ module.exports = {
         }
       },
       handler: async ctx => {
-        const { equipment_ids, ...data } = ctx.params;
+        const { equipment_ids, working_status, ...data } = ctx.params;
+        return Equipment.sequelize.transaction(async transaction => {
 
         // ✅ Уникальные ID — без дублей
         const uniqueIds = [...new Set(equipment_ids)];
 
         const equipmentList = await Equipment.findAll({
-          where: { id: uniqueIds }
+          where: { id: uniqueIds }, transaction, lock: transaction.LOCK.UPDATE, order: [['id', 'ASC']]
         });
 
         if (equipmentList.length !== uniqueIds.length) {
@@ -67,19 +85,21 @@ module.exports = {
           throw new Error(`Оборудование списано и не может быть отремонтировано: ${names}`);
         }
 
+        for (const equipment of equipmentList) {
+          if (!blocked(working_status) && blocked(equipment.working_status) && await Repair.count({ where: { equipment_id: equipment.id, is_resolved: false }, transaction })) {
+            throw new Error(`Нельзя ослабить ограничение: у ${equipment.name} есть активные заявки`);
+          }
+        }
         const repairs = [];
         for (const equipmentId of uniqueIds) {
           const repair = await Repair.create({
             ...data,
             equipment_id: equipmentId,
             created_by: ctx.meta.user?.id
-          });
+          }, { transaction });
           repairs.push(repair);
 
-          await Equipment.update(
-            { working_status: 'В ремонте' },
-            { where: { id: equipmentId } }
-          );
+          await setEquipmentStatus(equipmentList.find(e => e.id === equipmentId), working_status, transaction);
         }
 
         return {
@@ -87,6 +107,7 @@ module.exports = {
           message: `Создано ${repairs.length} заявок`,
           repairs: repairs
         };
+        });
       }
     },
 
@@ -147,6 +168,7 @@ module.exports = {
       params: {
         id: { type: 'number', integer: true, positive: true, convert: true },
         resolved_by: { type: 'string', min: 1, max: 100 },
+        working_status: { type: 'enum', values: WORKING_STATUSES },
         resolution_date: { type: 'string', optional: true },
         resolution_status: {
           type: 'enum',
@@ -162,64 +184,28 @@ module.exports = {
           resolved_by,
           resolution_date,
           resolution_status,
+          working_status,
           write_off_reason,
           repair_notes
         } = ctx.params;
 
-        const repair = await Repair.findByPk(id);
-        if (!repair) throw new Error('Заявка не найдена');
-        if (repair.is_resolved) throw new Error('Заявка уже закрыта');
-
-        const updateData = {
-          is_resolved: true,
-          resolution_date: resolution_date || new Date(),
-          resolved_by: resolved_by
-        };
-
-        if (resolution_status === 'impossible') {
-          updateData.resolution_status = 'impossible';
-          updateData.write_off_reason = write_off_reason || 'Не указана';
-        } else if (resolution_status === 'needs_repair') {
-          updateData.resolution_status = 'needs_repair';
-          updateData.repair_notes = repair_notes || 'Требуется ремонт';
-        } else {
-          updateData.resolution_status = 'resolved';
-          updateData.write_off_reason = null;
-          updateData.repair_notes = null;
-        }
-
-        await repair.update(updateData);
-
-        const activeRepairs = await Repair.count({
-          where: {
-            equipment_id: repair.equipment_id,
-            is_resolved: false
-          }
+        return Equipment.sequelize.transaction(async transaction => {
+          const initial = await Repair.findByPk(id, { transaction });
+          if (!initial) throw new Error('Заявка не найдена');
+          const equipment = await Equipment.findByPk(initial.equipment_id, { transaction, lock: transaction.LOCK.UPDATE });
+          const repair = await Repair.findByPk(id, { transaction, lock: transaction.LOCK.UPDATE });
+          if (!repair || !equipment) throw new Error('Заявка или оборудование не найдены');
+          if (repair.is_resolved) throw new Error('Заявка уже закрыта');
+          const activeRepairs = await Repair.count({ where: { equipment_id: repair.equipment_id, is_resolved: false, id: { [Op.ne]: id } }, transaction });
+          const status = resolution_status === 'impossible' ? 'Требует ремонта' : working_status;
+          if (resolution_status === 'needs_repair' && status === 'Исправен') throw new Error('Выберите неисправное состояние');
+          if (status === 'Исправен' && activeRepairs) throw new Error('Есть другие активные заявки. Статус «Исправен» недоступен');
+          if (!blocked(status) && blocked(equipment.working_status) && activeRepairs) throw new Error('Есть другие активные заявки. Нельзя ослабить ограничение');
+          await repair.update({ is_resolved: true, resolution_date: resolution_date || new Date(), resolved_by, resolution_status,
+            write_off_reason: resolution_status === 'impossible' ? (write_off_reason || 'Не указана') : null }, { transaction });
+          await setEquipmentStatus(equipment, status, transaction, resolution_status === 'impossible' && equipment.write_off_status !== 'Списан' ? 'На списание' : undefined);
+          return repair;
         });
-
-        if (activeRepairs === 0) {
-          if (resolution_status === 'impossible') {
-            await Equipment.update(
-              {
-                working_status: 'Требует ремонта',
-                write_off_status: 'Списан'
-              },
-              { where: { id: repair.equipment_id } }
-            );
-          } else if (resolution_status === 'needs_repair') {
-            await Equipment.update(
-              { working_status: 'Требует ремонта' },
-              { where: { id: repair.equipment_id } }
-            );
-          } else {
-            await Equipment.update(
-              { working_status: 'Исправен' },
-              { where: { id: repair.equipment_id } }
-            );
-          }
-        }
-
-        return repair;
       }
     },
 
@@ -230,6 +216,7 @@ module.exports = {
       roles: ['admin', 'methodist', 'technician'],
       params: {
         id: { type: 'number', integer: true, positive: true, convert: true },
+        working_status: { type: 'enum', values: FAULT_STATUSES, optional: true },
         detection_date: {
           type: 'string',
           pattern: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/,
@@ -244,13 +231,22 @@ module.exports = {
         }
       },
       handler: async ctx => {
-        const { id, ...data } = ctx.params;
-
-        const repair = await Repair.findByPk(id);
-        if (!repair) throw new Error('Заявка не найдена');
-
-        await repair.update(data);
-        return repair;
+        const { id, working_status, ...data } = ctx.params;
+        return Equipment.sequelize.transaction(async transaction => {
+          const initial = await Repair.findByPk(id, { transaction });
+          if (!initial) throw new Error('Заявка не найдена');
+          const equipment = await Equipment.findByPk(initial.equipment_id, { transaction, lock: transaction.LOCK.UPDATE });
+          const repair = await Repair.findByPk(id, { transaction, lock: transaction.LOCK.UPDATE });
+          if (!repair || !equipment || repair.is_resolved) throw new Error('Заявка недоступна для редактирования');
+          if (working_status) {
+            const other = await Repair.count({ where: { equipment_id: repair.equipment_id, is_resolved: false, id: { [Op.ne]: id } }, transaction });
+            if (other && blocked(equipment.working_status) && !blocked(working_status)) throw new Error('Есть другие активные заявки. Нельзя ослабить ограничение');
+            await setEquipmentStatus(equipment, working_status, transaction);
+          }
+          captureChanges(ctx, repair, data);
+          await repair.update(data, { transaction });
+          return repair;
+        });
       }
     },
 
@@ -303,22 +299,8 @@ module.exports = {
           }
         }
 
-        const equipmentId = repair.equipment_id;
+        // Удаление записи не означает устранение неисправности.
         await repair.destroy();
-
-        const activeRepairs = await Repair.count({
-          where: {
-            equipment_id: equipmentId,
-            is_resolved: false
-          }
-        });
-
-        if (activeRepairs === 0) {
-          await Equipment.update(
-            { working_status: 'Исправен' },
-            { where: { id: equipmentId } }
-          );
-        }
 
         return { success: true, message: 'Заявка удалена' };
       }
