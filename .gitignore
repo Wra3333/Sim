@@ -24,3 +24,4 @@ doc/
 # База данных
 *.db
 *.sqlite
+/server/uploads/
