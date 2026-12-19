@@ -4,13 +4,10 @@
       <div class="toolbar-left">
         <h2>
           <IconEquipment class="title-icon" />
-          <span class="title-text">Журнал учета оборудования</span>
+          <span class="title-text">Оборудование</span>
         </h2>
         <span class="count">
-          {{ showArchived ? 'В архиве:' : 'Найдено:' }} {{ filteredEquipment.length }}
-        </span>
-        <span class="count archived-count" v-if="equipmentStore.archivedCount > 0">
-          Всего в архиве: {{ equipmentStore.archivedCount }}
+          {{ showArchived ? 'В архиве:' : 'Найдено:' }} {{ totalCount }}
         </span>
       </div>
 
@@ -18,43 +15,20 @@
         <input type="file" ref="fileInput" accept=".xlsx,.xls" style="display: none" @change="handleImportExcel" />
 
         <div class="toolbar-row toolbar-row-secondary">
-          <button
-            v-if="authStore.hasRole('admin', 'methodist', 'technician')"
-            class="btn btn-outline-secondary btn-mobile-icon"
-            @click="fileInput.click()"
-            title="Импорт Excel"
-          >
-            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 3v12" />
-              <path d="M7 10l5 5 5-5" />
-              <path d="M4 19h16" />
-            </svg>
-            <span class="btn-text">Импорт Excel</span>
-          </button>
+          <ActionMenu v-if="canCreate" label="Excel">
+            <button type="button" @click="fileInput.click()">Импорт Excel</button>
+            <button type="button" @click="exportModalOpen = true">Экспорт Excel</button>
+          </ActionMenu>
 
           <button
-            v-if="authStore.hasRole('admin', 'methodist', 'technician')"
-            class="btn btn-outline-secondary btn-mobile-icon"
-            @click="exportModalOpen = true"
-            title="Экспорт Excel"
-          >
-            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 21V9" />
-              <path d="M7 14l5-5 5 5" />
-              <path d="M4 5h16" />
-            </svg>
-            <span class="btn-text">Экспорт Excel</span>
-          </button>
-
-          <button
-            v-if="!loading && (showPagination || showAllEquipment)"
+            v-if="!loading && showPagination"
             type="button"
-            class="btn show-all-btn"
+            class="btn quiet-control show-all-btn"
             :class="{ 'show-all-active': showAllEquipment }"
             :aria-pressed="showAllEquipment"
             @click="toggleShowAll"
           >
-            {{ showAllEquipment ? 'Свернуть' : 'Показать все (' + filteredEquipment.length + ')' }}
+            {{ showAllEquipment ? 'По страницам' : 'Показать все (' + totalCount + ')' }}
           </button>
 
           <ViewToggle
@@ -64,7 +38,6 @@
           />
 
           <button
-            v-if="isNarrow || isMobile"
             class="btn btn-outline-secondary btn-mobile-icon"
             :class="{ 'btn-active': mobileFiltersOpen }"
             @click="mobileFiltersOpen = true"
@@ -81,21 +54,9 @@
           class="toolbar-row toolbar-row-primary"
         >
           <button
-            v-if="authStore.hasRole('admin', 'methodist', 'technician')"
-            class="btn btn-mobile-icon"
-            :class="showArchived ? 'btn-warning' : 'btn-outline-secondary'"
-            @click="toggleArchived"
-            :title="showArchived ? 'Показать активные' : 'Показать архив'"
-          >
-            <IconArchive class="btn-icon" />
-            <span class="btn-text">{{ showArchived ? 'Активные' : 'Архив' }}</span>
-            <span v-if="equipmentStore.archivedCount > 0 && !showArchived" class="badge">{{ equipmentStore.archivedCount }}</span>
-          </button>
-
-          <button
-            v-if="authStore.hasRole('admin', 'methodist', 'technician')"
+            v-if="canCreate"
             class="btn btn-primary btn-mobile-icon"
-            @click="openCreateForm"
+            @click="toggleCreateForm"
             title="Добавить"
           >
             <IconPlus class="btn-icon" />
@@ -105,10 +66,14 @@
       </div>
     </div>
 
+    <FilterTabs v-if="canCreate" :model-value="showArchived" label="Раздел оборудования"
+      :options="[{ value: false, label: 'Активные', count: activeCount }, { value: true, label: 'Архив', count: archivedCount }]"
+      @update:model-value="value => { if (value !== showArchived) toggleArchived(); }" />
+
     <!-- DESKTOP -->
-    <div v-if="!isMobile" class="content-with-sidebar" :class="{ 'no-sidebar': isNarrow }">
+    <div v-if="!isMobile" class="content-with-sidebar no-sidebar">
       <div ref="mainContent" class="main-content">
-        <div v-if="!isNarrow" class="filters">
+        <div class="filters">
           <div class="filters-grid">
             <div class="filters-row">
               <div class="filter-group">
@@ -146,7 +111,11 @@
                 <EquipmentMultiSelect
                   :model-value="selectedEquipmentIds"
                   @update:model-value="handleEquipmentSelect"
-                  :equipment-options="allEquipmentForSelect"
+                  remote
+                  @search="searchOptions"
+                  @next-page="loadMoreOptions"
+                  :select-matching-ids="selectMatchingIds"
+                  :equipment-options="allEquipmentForSelect" :remote-total="optionsTotal"
                   :only-working="false"
                   placeholder="Введите название или инв. номер..."
                 />
@@ -160,11 +129,12 @@
           <EquipmentGridSkeleton v-else :count="pageSize" />
         </template>
 
-        <div v-else-if="filteredEquipment.length === 0" class="empty-state">
+        <div v-else-if="paginatedItems.length === 0" v-show="!loadError" class="empty-state">
           <span>Нет оборудования</span>
         </div>
 
         <EquipmentTableView
+          v-bind="equipmentSort" @sort="sortEquipment"
           v-else-if="equipmentViewMode === 'table'"
           :items="paginatedItems"
           @edit="openEditForm"
@@ -172,7 +142,7 @@
           @deletePermanent="confirmDeletePermanent"
           @history="openHistoryModal"
           @restore="handleRestore"
-          @row-click="openEditForm"
+          @row-click="openDetails"
         />
 
         <EquipmentCardView
@@ -183,9 +153,12 @@
           @deletePermanent="confirmDeletePermanent"
           @history="openHistoryModal"
           @restore="handleRestore"
-          @photo-click="openEditForm"
+          @photo-click="openDetails"
         />
 
+        <PageLoadError v-if="loadError" :partial="paginatedItems.length > 0" @retry="fetchPage(paginatedItems.length > 0)" />
+        <div v-else-if="showAllEquipment && !loading && !loadingMore && nextPage <= totalPages" ref="sentinel" style="height: 1px"></div>
+        <span v-if="loadingMore" role="status">Загрузка оборудования…</span>
         <div v-if="!loading && showPagination && !showAllEquipment" class="equipment-pagination-actions">
           <Pagination
             v-if="showPagination && !showAllEquipment"
@@ -197,74 +170,6 @@
         </div>
       </div>
 
-      <div v-if="!isNarrow" class="sidebar-filters">
-        <div class="sidebar-card">
-          <h4>
-            <IconFilter class="sidebar-icon" />
-            Расширенные фильтры
-          </h4>
-
-          <div class="filter-group sidebar-filter-group">
-            <label>Теги</label>
-            <div class="tags-select">
-              <div
-                v-for="tag in allTags"
-                :key="tag"
-                class="tag-option"
-                :class="{ active: advancedFilters.tags?.includes(tag) }"
-                @click="toggleTag(tag)"
-              >
-                <span class="tag-name">#{{ tag }}</span>
-                <span class="tag-check" v-if="advancedFilters.tags?.includes(tag)">✓</span>
-              </div>
-              <div v-if="allTags.length === 0" class="no-tags">Нет тегов</div>
-            </div>
-          </div>
-
-          <div class="filter-group sidebar-filter-group">
-            <label>Страна</label>
-            <input v-model="advancedFilters.country" type="text" class="form-control form-control-sm" placeholder="Например: Россия" />
-          </div>
-
-          <div class="filter-group sidebar-filter-group">
-            <label>Производитель</label>
-            <input v-model="advancedFilters.manufacturer" type="text" class="form-control form-control-sm" placeholder="Например: Limbs & Things" />
-          </div>
-
-          <div class="filter-group sidebar-filter-group">
-            <label>Класс реалистичности</label>
-            <input v-model="advancedFilters.realism_class" type="text" class="form-control form-control-sm" placeholder="Например: 1, 2, 3..." />
-          </div>
-
-          <div class="filter-group sidebar-filter-group">
-            <label>Цена (₽)</label>
-            <div class="price-inputs">
-              <input v-model.number="advancedFilters.min_price" type="number" class="form-control form-control-sm" placeholder="От" />
-              <span class="price-separator">—</span>
-              <input v-model.number="advancedFilters.max_price" type="number" class="form-control form-control-sm" placeholder="До" />
-            </div>
-          </div>
-
-          <div class="filter-group sidebar-filter-group">
-            <label>Год закупки</label>
-            <div class="price-inputs">
-              <input v-model.number="advancedFilters.year_from" type="number" class="form-control form-control-sm" placeholder="От" />
-              <span class="price-separator">—</span>
-              <input v-model.number="advancedFilters.year_to" type="number" class="form-control form-control-sm" placeholder="До" />
-            </div>
-          </div>
-
-          <div class="filter-group sidebar-filter-group">
-            <label>Основание закупки</label>
-            <input v-model="advancedFilters.purchase_basis" type="text" class="form-control form-control-sm" placeholder="Например: договор № 12" />
-          </div>
-
-          <button class="btn btn-outline-secondary btn-sm btn-reset" @click="resetAdvancedFilters">
-            <IconReset class="btn-icon" />
-            Сбросить расширенные
-          </button>
-        </div>
-      </div>
     </div>
 
     <!-- MOBILE (≤ 1275px) -->
@@ -274,7 +179,7 @@
           <EquipmentGridSkeleton :count="pageSize" />
         </template>
 
-        <div v-else-if="filteredEquipment.length === 0" class="empty-state">
+        <div v-else-if="paginatedItems.length === 0" v-show="!loadError" class="empty-state">
           <span>Нет оборудования</span>
         </div>
 
@@ -286,9 +191,12 @@
           @deletePermanent="confirmDeletePermanent"
           @history="openHistoryModal"
           @restore="handleRestore"
-          @photo-click="openEditForm"
+          @photo-click="openDetails"
         />
 
+        <PageLoadError v-if="loadError" :partial="paginatedItems.length > 0" @retry="fetchPage(paginatedItems.length > 0)" />
+        <div v-else-if="showAllEquipment && !loading && !loadingMore && nextPage <= totalPages" ref="sentinel" style="height: 1px"></div>
+        <span v-if="loadingMore" role="status">Загрузка оборудования…</span>
         <div v-if="!loading && showPagination && !showAllEquipment" class="equipment-pagination-actions">
           <Pagination
             v-if="showPagination && !showAllEquipment"
@@ -347,7 +255,11 @@
                 <EquipmentMultiSelect
                   :model-value="selectedEquipmentIds"
                   @update:model-value="handleEquipmentSelect"
-                  :equipment-options="allEquipmentForSelect"
+                  remote
+                  @search="searchOptions"
+                  @next-page="loadMoreOptions"
+                  :select-matching-ids="selectMatchingIds"
+                  :equipment-options="allEquipmentForSelect" :remote-total="optionsTotal"
                   :only-working="false"
                   placeholder="Введите название или инв. номер..."
                 />
@@ -425,9 +337,30 @@
       </div>
     </transition>
 
-    <EquipmentDrawer
+    <dialog @click.self="detailsDialog.close()" ref="detailsDialog" class="equipment-details-dialog" @close="detailsItem = null">
+      <article v-if="detailsItem">
+        <header>
+          <h2>{{ detailsItem.name }}</h2>
+          <button type="button" class="btn btn-outline-secondary" aria-label="Закрыть подробности" @click="detailsDialog.close()">×</button>
+        </header>
+        <PhotoGallery v-if="detailsItem.photo" :key="detailsItem.id" :item="detailsItem" />
+        <dl>
+          <template v-for="[key, label] in Object.entries(exportFieldLabels).filter(([key]) => !['name', 'photo', 'description'].includes(key))" :key="key">
+            <dt>{{ label }}</dt><dd>{{ detailsItem[key] ?? '—' }}</dd>
+          </template>
+        </dl>
+        <p v-if="detailsItem.description" class="equipment-description">{{ detailsItem.description }}</p>
+        <footer class="d-flex flex-wrap gap-2">
+          <button v-if="canCreate" type="button" class="btn btn-primary" @click="editFromDetails">Редактировать</button>
+          <button type="button" class="btn btn-outline-secondary" @click="historyFromDetails">История поломок</button>
+        </footer>
+      </article>
+    </dialog>
+
+    <EquipmentDrawer ref="formDrawer"
       :open="showForm"
       :equipment="editingItem"
+      :all-tags="allTags"
       @close="closeForm"
       @save="onSaved"
     />
@@ -467,13 +400,15 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onActivated, onBeforeUnmount, watch } from 'vue';
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useUrlSync } from '../composables/useUrlSync';
+import { useFormShortcut } from '../composables/useFormShortcut';
 import { useEquipmentStore } from '../stores';
 import { useUiStore } from '../stores/ui.store';
 import { useToastStore } from '../stores/toastStore';
 import { useAuthStore } from '../stores/auth.store';
+import { useIntersectionObserver } from '@vueuse/core';
 import { equipmentApi } from '../api';
 import EquipmentDrawer from '../components/equipment/EquipmentDrawer.vue';
 import EquipmentTableView from '../components/equipment/EquipmentTableView.vue';
@@ -482,7 +417,12 @@ import EquipmentTableSkeleton from '../components/equipment/EquipmentTableSkelet
 import EquipmentGridSkeleton from '../components/equipment/EquipmentGridSkeleton.vue';
 import ConfirmModal from '../components/ConfirmModal.vue';
 import HistoryModal from '../components/equipment/HistoryModal.vue';
+import FilterTabs from '../components/FilterTabs.vue';
+import ActionMenu from '../components/ActionMenu.vue';
+import PhotoGallery from '../components/equipment/PhotoGallery.vue';
 import Pagination from '../components/Pagination.vue';
+import PageLoadError from '../components/PageLoadError.vue';
+import { useEquipmentExcel } from '../composables/useEquipmentExcel';
 import ExportModal from '../components/equipment/ExportModal.vue';
 import ViewToggle from '../components/ViewToggle.vue';
 import EquipmentMultiSelect from '../components/EquipmentMultiSelect.vue';
@@ -494,8 +434,16 @@ const uiStore = useUiStore();
 const equipmentStore = useEquipmentStore();
 const toast = useToastStore();
 const authStore = useAuthStore();
+const canCreate = computed(() => authStore.hasRole('admin', 'methodist', 'technician'));
 
-const { loading } = storeToRefs(equipmentStore);
+const loading = ref(true);
+const paginatedItems = ref([]);
+const totalCount = ref(0);
+const archivedCount = ref(0);
+const activeCount = ref(0);
+const detailsDialog = ref(null);
+const detailsItem = ref(null);
+const focusedItem = ref(null);
 const { filters, pagination, viewMode, editing, history, creating } = storeToRefs(uiStore);
 
 // ============================================
@@ -575,20 +523,15 @@ const activeFiltersCount = computed(() => {
 // ============================================
 //  URL ↔ STORE
 // ============================================
+async function resolveEquipment(id) {
+  const { data } = await equipmentApi.getById(id);
+  focusedItem.value = data;
+  return data;
+}
 const { openFromUrl } = useUrlSync({
   resolvers: {
-    equipment: async (id) => {
-      if (equipmentStore.allEquipment.length === 0) {
-        await equipmentStore.fetchAll();
-      }
-      return equipmentStore.allEquipment.find((eq) => eq.id === id) ?? null;
-    },
-    equipmentHistory: async (id) => {
-      if (equipmentStore.allEquipment.length === 0) {
-        await equipmentStore.fetchAll();
-      }
-      return equipmentStore.allEquipment.find((eq) => eq.id === id) ?? null;
-    }
+    equipment: resolveEquipment,
+    equipmentHistory: resolveEquipment
   }
 });
 
@@ -648,7 +591,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', updateColumnCount);
 });
 const pageSize = computed(() => columnCount.value >= 4 ? 8 : 6);
-const showAllEquipment = ref(false);
+const showAllEquipment = ref(currentPage.value === 1);
 const toggleShowAll = () => {
   showAllEquipment.value = !showAllEquipment.value;
   currentPage.value = 1;
@@ -675,7 +618,7 @@ const handleViewModeChange = (mode) => {
 const editingItem = computed(() => {
   const id = editing.value.equipment;
   if (!id) return null;
-  return equipmentStore.allEquipment.find(eq => eq.id === id) || null;
+  return (focusedItem.value?.id === id ? focusedItem.value : paginatedItems.value.find(eq => eq.id === id)) || null;
 });
 
 const showForm = computed({
@@ -693,7 +636,7 @@ const showHistoryModal = computed({
 const historyEquipment = computed(() => {
   const id = history.value.equipment;
   if (!id) return null;
-  return equipmentStore.allEquipment.find(eq => eq.id === id) || null;
+  return (focusedItem.value?.id === id ? focusedItem.value : paginatedItems.value.find(eq => eq.id === id)) || null;
 });
 
 // ============================================
@@ -704,31 +647,7 @@ const showArchiveModal = ref(false);
 const showDeletePermanentModal = ref(false);
 const deleteItemId = ref(null);
 const allTags = ref([]);
-const fileInput = ref(null);
-const exportModalOpen = ref(false);
-
-const exportFields = ref([
-  'inventory_number', 'inventory_name', 'name', 'year_of_release',
-  'description', 'purchase_basis', 'working_status', 'write_off_status',
-  'photo', 'price', 'country', 'manufacturer', 'original_name', 'realism_class'
-]);
-
-const exportFieldLabels = {
-  inventory_number: 'Инвентарный номер',
-  inventory_name: 'Инвентарное наименование',
-  name: 'Название',
-  year_of_release: 'Год закупки',
-  description: 'Краткое описание',
-  purchase_basis: 'Основание закупки',
-  working_status: 'Состояние',
-  write_off_status: 'Статус списания',
-  photo: 'Фото',
-  price: 'Стоимость (₽)',
-  country: 'Страна',
-  manufacturer: 'Производитель',
-  original_name: 'Оригинальное название',
-  realism_class: 'Класс реалистичности'
-};
+const { fileInput, exportModalOpen, exportFields, exportFieldLabels, handleImportExcel, closeExportModal, handleExportExcel } = useEquipmentExcel(() => loadEquipment(), () => query.value);
 
 // ============================================
 //  MULTI SELECT
@@ -740,10 +659,62 @@ const selectedEquipmentIds = computed({
   }
 });
 
-// Поиск по всем состояниям в текущем разделе: активные или архив.
-const allEquipmentForSelect = computed(() =>
-  showArchived.value ? equipmentStore.archivedItems : equipmentStore.items
-);
+// В активном разделе ищем также в архиве только при вводе запроса.
+function optionFilters(search) {
+  const term = search?.trim();
+  return term && !showArchived.value ? { search: term } : { archived: showArchived.value, search: term };
+}
+const allEquipmentForSelect = ref([]);
+async function collectProjection(query, projection) {
+  const rows = [];
+  for (let page = 1; ; page++) {
+    const { data } = await equipmentApi.page({ ...query, projection, page, limit: 100 });
+    rows.push(...data.items);
+    if (page * 100 >= data.total || !data.items.length) return rows;
+  }
+}
+let optionsRequest = 0;
+const optionsTotal = ref(0);
+let optionsPage = 1;
+let optionsBusy = false;
+let moreOptions = true;
+let optionsSearch = '';
+let searchTimer;
+function searchOptions(search) {
+  clearTimeout(searchTimer);
+  optionsRequest++;
+  allEquipmentForSelect.value = [];
+  optionsPage = 1;
+  optionsSearch = search;
+  optionsBusy = false;
+  moreOptions = true;
+  searchTimer = setTimeout(loadMoreOptions, 150);
+}
+async function loadMoreOptions() {
+  if (optionsBusy || !moreOptions) return;
+  const request = optionsRequest;
+  optionsBusy = true;
+  try {
+    const { data } = await equipmentApi.page({ ...optionFilters(optionsSearch),
+      projection: 'options', page: optionsPage, limit: 24 });
+    if (request !== optionsRequest) return;
+    allEquipmentForSelect.value.push(...data.items);
+    optionsTotal.value = data.total;
+    moreOptions = optionsPage++ * 24 < data.total;
+  } catch {
+    if (request === optionsRequest) toast.error('Не удалось загрузить варианты оборудования');
+  } finally {
+    if (request === optionsRequest) optionsBusy = false;
+  }
+}
+async function selectMatchingIds(search) {
+  try {
+    return (await collectProjection(optionFilters(search), 'ids')).map(item => item.id);
+  } catch {
+    toast.error('Не удалось загрузить выбранное оборудование');
+    return null;
+  }
+}
 
 const handleEquipmentSelect = (ids) => {
   selectedEquipmentIds.value = ids;
@@ -790,70 +761,70 @@ const resetAdvancedFilters = () => {
 // ============================================
 //  КОНФИГУРАЦИЯ ФИЛЬТРОВ
 // ============================================
-const filterConfig = {
-  working_status: { filterFn: (item, v) => !v || item.working_status === v },
-  write_off_status: { filterFn: (item, v) => !v || item.write_off_status === v },
-  ids: {
-    filterFn: (item, v) => !v || v.length === 0 || v.includes(item.id)
-  },
-  search: {
-    filterFn: (item, v) => {
-      if (!v) return true;
-      const s = v.toLowerCase();
-      return item.name?.toLowerCase().includes(s)
-          || item.inventory_number?.toLowerCase().includes(s)
-          || item.inventory_name?.toLowerCase().includes(s);
-    }
-  },
-  tags: {
-    filterFn: (item, v) => {
-      if (!v || v.length === 0) return true;
-      return v.some(tag => (item.tags || []).includes(tag));
-    }
-  },
-  realism_class: { filterFn: (item, v) => !v || item.realism_class?.toLowerCase().includes(v.toLowerCase()) },
-  country: { filterFn: (item, v) => !v || item.country?.toLowerCase().includes(v.toLowerCase()) },
-  manufacturer: { filterFn: (item, v) => !v || item.manufacturer?.toLowerCase().includes(v.toLowerCase()) },
-  purchase_basis: { filterFn: (item, v) => !v || item.purchase_basis?.toLowerCase().includes(String(v).toLowerCase()) },
-  min_price: { filterFn: (item, v) => v == null || (item.price || 0) >= v },
-  max_price: { filterFn: (item, v) => v == null || (item.price || 0) <= v },
-  year_from: { filterFn: (item, v) => v == null || (item.year_of_release || 0) >= v },
-  year_to: { filterFn: (item, v) => v == null || (item.year_of_release || 0) <= v }
-};
-
-const filteredEquipment = computed(() => {
-  const list = showArchived.value ? [...equipmentStore.archivedItems] : [...equipmentStore.items];
-  const allFilters = { ...equipmentFilters.value, ...advancedFilters.value };
-
-  return list.filter(item => {
-    let result = true;
-    for (const [key, cfg] of Object.entries(filterConfig)) {
-      const v = allFilters[key];
-      if (v !== undefined && v !== null && v !== '') {
-        if (Array.isArray(v)) {
-          if (v.length > 0) result = result && cfg.filterFn(item, v);
-        } else {
-          result = result && cfg.filterFn(item, v);
-        }
-      }
-    }
-    return result;
-  });
+const equipmentSort = ref({});
+function sortEquipment(field) {
+  const previous = equipmentSort.value;
+  equipmentSort.value = {
+    sortField: field,
+    sortDirection: previous.sortField === field && previous.sortDirection === 'asc' ? 'desc' : 'asc'
+  };
+}
+const query = computed(() => {
+  const filters = { ...equipmentFilters.value, ...advancedFilters.value, ...equipmentSort.value, archived: selectedEquipmentIds.value.length ? undefined : showArchived.value };
+  return Object.fromEntries(Object.entries(filters).filter(([, v]) => v !== '' && v != null));
 });
-
-const totalPages = computed(() =>
-  Math.ceil(filteredEquipment.value.length / pageSize.value) || 1
-);
-
-const paginatedItems = computed(() => {
-  if (showAllEquipment.value) return filteredEquipment.value;
-  const start = (currentPage.value - 1) * pageSize.value;
-  return filteredEquipment.value.slice(start, start + pageSize.value);
+const requestLimit = computed(() => showAllEquipment.value ? 24 : pageSize.value);
+const totalPages = computed(() => Math.max(1, Math.ceil(totalCount.value / requestLimit.value)));
+const showPagination = computed(() => totalCount.value > pageSize.value);
+const nextPage = ref(1);
+const loadingMore = ref(false);
+const loadError = ref(false);
+const sentinel = ref(null);
+let controller;
+async function fetchPage(append = false) {
+  if (append && (loading.value || loadingMore.value || nextPage.value > totalPages.value)) return;
+  controller?.abort();
+  const request = controller = new AbortController();
+  const page = append ? nextPage.value : currentPage.value;
+  loading.value = !append;
+  loadingMore.value = append;
+  loadError.value = false;
+  try {
+    const { data } = await equipmentApi.page({ ...query.value, page, limit: requestLimit.value }, request.signal);
+    if (request.signal.aborted) return;
+    totalCount.value = data.total;
+    archivedCount.value = data.archivedCount;
+    activeCount.value = data.activeCount;
+    if (!append && page > totalPages.value) {
+      currentPage.value = totalPages.value;
+      return;
+    }
+    if (append) {
+      const known = new Set(paginatedItems.value.map(item => item.id));
+      paginatedItems.value.push(...data.items.filter(item => !known.has(item.id)));
+    } else {
+      paginatedItems.value = data.items;
+    }
+    nextPage.value = page + 1;
+  } catch {
+    if (!request.signal.aborted) {
+      if (!append) paginatedItems.value = [];
+      loadError.value = true;
+      toast.error('Не удалось загрузить оборудование');
+    }
+  } finally {
+    if (!request.signal.aborted) loading.value = loadingMore.value = false;
+  }
+}
+useIntersectionObserver(sentinel, ([entry]) => {
+  if (entry?.isIntersecting && !loadError.value) fetchPage(true);
+}, { rootMargin: '240px' });
+onBeforeUnmount(() => {
+  window.removeEventListener('equipment-list-refresh', loadEquipment);
+  controller?.abort();
+  clearTimeout(searchTimer);
+  optionsRequest++;
 });
-
-const showPagination = computed(() =>
-  filteredEquipment.value.length > pageSize.value
-);
 
 // ============================================
 //  МЕТОДЫ
@@ -869,28 +840,39 @@ const loadTags = async () => {
 
 const toggleArchived = () => {
   showArchived.value = !showArchived.value;
-  showAllEquipment.value = false;
   resetAllFilters();
   currentPage.value = 1;
 };
 
 const loadEquipment = async () => {
-  try {
-    await equipmentStore.fetchAll();
-    await loadTags();
-  } catch (error) {
-    console.error('Error loading:', error);
-    toast.error(error?.response?.data?.message || 'Ошибка загрузки оборудования');
-  }
+  optionsRequest++;
+  clearTimeout(searchTimer);
+  allEquipmentForSelect.value = [];
+  await Promise.all([fetchPage(), loadTags()]);
 };
 
 const openCreateForm = () => uiStore.openCreate('equipment');
 
 const openEditForm = (item) => {
   if (!item || !authStore.hasRole('admin', 'methodist', 'technician')) return;
+  focusedItem.value = item;
   uiStore.openEdit('equipment', item.id);
 };
 
+function openDetails(item) {
+  detailsItem.value = item;
+  detailsDialog.value.showModal();
+}
+function editFromDetails() {
+  const item = detailsItem.value;
+  detailsDialog.value.close();
+  openEditForm(item);
+}
+function historyFromDetails() {
+  const item = detailsItem.value;
+  detailsDialog.value.close();
+  openHistoryModal(item);
+}
 const closeForm = () => uiStore.closeEdit('equipment');
 
 const onSaved = () => {
@@ -947,7 +929,9 @@ const handleRestore = async (id) => {
 };
 
 const openHistoryModal = (item) => {
-  if (item?.id) uiStore.openHistory('equipment', item.id);
+  if (!item?.id) return;
+  focusedItem.value = item;
+  uiStore.openHistory('equipment', item.id);
 };
 
 const closeHistoryModal = () => uiStore.closeHistory('equipment');
@@ -958,109 +942,50 @@ const resetAllFilters = () => {
   resetAdvancedFilters();
 };
 
-const handleImportExcel = async (event) => {
-  const file = event.target.files[0];
-  if (!file) return;
-  try {
-    const formData = new FormData();
-    formData.append('file', file);
-    const response = await equipmentApi.importExcel(formData);
-    if (response.data.success) {
-      toast.success(`Импортировано: ${response.data.createdCount} шт.`);
-      await loadEquipment();
-    } else {
-      toast.error(response.data.errors?.map(e => e.message).join('\n'));
-    }
-  } catch (error) {
-    toast.error(error?.response?.data?.message || 'Ошибка импорта');
-  }
+const handleFiltersEscape = event => {
+  if (event.key === 'Escape' && mobileFiltersOpen.value) mobileFiltersOpen.value = false;
 };
 
-const closeExportModal = () => { exportModalOpen.value = false; };
+onMounted(() => document.addEventListener('keydown', handleFiltersEscape));
+onBeforeUnmount(() => document.removeEventListener('keydown', handleFiltersEscape));
 
-const handleExportExcel = async (selectedFields) => {
-  try {
-    if (!selectedFields || selectedFields.length === 0) {
-      toast.error('Пожалуйста, выберите хотя бы одно поле');
-      return;
-    }
-
-    const equipmentIds = filteredEquipment.value.map(eq => eq.id);
-    const response = await equipmentApi.exportExcel(selectedFields, equipmentIds);
-
-    const binaryString = atob(response.data.data);
-    const bytes = new Uint8Array(binaryString.length);
-    for (let i = 0; i < binaryString.length; i++) {
-      bytes[i] = binaryString.charCodeAt(i);
-    }
-    const blob = new Blob([bytes], {
-      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-    });
-    const url = window.URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = response.data.filename || 'equipment_export.xlsx';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    window.URL.revokeObjectURL(url);
-    toast.success('Экспорт успешен');
-    closeExportModal();
-  } catch (error) {
-    console.error('Ошибка экспорта:', error);
-    toast.error(error?.response?.data?.message || 'Ошибка экспорта');
-  }
-};
-
-const handleKeydown = (e) => {
-  const tag = e.target.tagName.toLowerCase();
-  if (e.key === 'Escape' && mobileFiltersOpen.value) {
-    mobileFiltersOpen.value = false;
-    return;
-  }
-  if (e.key === 'Enter' && tag !== 'input' && tag !== 'textarea' && tag !== 'select') {
-    e.preventDefault();
-    if (showForm.value) closeForm();
-    else openCreateForm();
-  }
-};
-
-watch(
-  [
-    () => equipmentFilters.value.working_status,
-    () => equipmentFilters.value.write_off_status,
-    () => equipmentFilters.value.search,
-    () => equipmentFilters.value.ids
-  ],
-  () => { currentPage.value = 1; },
-  { deep: true }
-);
-
-// При фильтрации и перемещении в архив не оставляем пустую последнюю страницу.
-watch(advancedFilters, () => { currentPage.value = 1; }, { deep: true });
-watch([totalPages, loading], () => {
-  if (!loading.value && currentPage.value > totalPages.value) currentPage.value = totalPages.value;
+watch(query, () => { currentPage.value = 1; }, { deep: true, flush: 'sync' });
+watch([query, currentPage, requestLimit, showAllEquipment], () => fetchPage(), { deep: true });
+watch(showArchived, () => {
+  optionsRequest++;
+  clearTimeout(searchTimer);
+  allEquipmentForSelect.value = [];
 });
 
 onMounted(async () => {
+  window.addEventListener('equipment-list-refresh', loadEquipment);
   await loadEquipment();
 
   const edit = await openFromUrl('equipment', { queryKey: 'equipment_edit' });
   if (edit.found) openEditForm(edit.item);
   else if (edit.id) toast.warning(`Оборудование с ID ${edit.id} не найдено`);
 
+  const details = await openFromUrl('equipment', { queryKey: 'equipment_details' });
+  if (details.found) openDetails(details.item);
+  else if (details.id) toast.warning('Оборудование не найдено');
+
   const hist = await openFromUrl('equipmentHistory', { queryKey: 'equipment_history' });
   if (hist.found) uiStore.openHistory('equipment', hist.item.id);
   else if (hist.id) toast.warning(`Оборудование с ID ${hist.id} не найдено для истории`);
-
-  document.addEventListener('keydown', handleKeydown);
 });
 
-onBeforeUnmount(() => {
-  document.removeEventListener('keydown', handleKeydown);
+const formDrawer = ref(null);
+const toggleCreateForm = useFormShortcut({
+  open: openCreateForm,
+  close: () => formDrawer.value?.requestClose(),
+  visible: showForm,
+  canOpen: canCreate,
+  blocked: () => detailsDialog.value?.open || mobileFiltersOpen.value || showArchiveModal.value || showDeletePermanentModal.value || showHistoryModal.value || exportModalOpen.value
 });
 
-onActivated(loadEquipment);
+
+import { useNoticeTarget } from '../composables/useNoticeTarget'
+useNoticeTarget('/equipment', equipmentApi, openDetails)
 </script>
 
 <style scoped>
@@ -1083,7 +1008,7 @@ onActivated(loadEquipment);
   font-size: 24px; font-weight: 600; margin: 0;
   color: #212529; display: flex; align-items: center; gap: 8px; min-width: 0;
 }
-.toolbar-left h2 .title-icon { width: 24px; height: 24px; stroke: #212529; flex-shrink: 0; }
+.toolbar-left h2 .title-icon { width: 24px; height: 24px; stroke: currentColor; flex-shrink: 0; }
 .toolbar-left h2 .title-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .toolbar-left .count { color: #6c757d; font-size: 14px; white-space: nowrap; }
 .toolbar-left .archived-count {
@@ -1098,9 +1023,9 @@ onActivated(loadEquipment);
 .toolbar-row-primary { justify-content: flex-end; }
 
 .btn-active {
-  background: #e7f1ff !important;
-  color: #0d6efd !important;
-  border-color: #0d6efd !important;
+  background: var(--color-primary-light) !important;
+  color: var(--color-primary) !important;
+  border-color: var(--color-primary) !important;
 }
 
 /* ============================================
@@ -1126,7 +1051,15 @@ onActivated(loadEquipment);
   display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end;
 }
 
-.filters-row-equipment { margin-top: 2px; }
+.filters { container-type: inline-size; }
+@container (min-width: 820px) {
+  .filters-grid { display: grid; grid-template-columns: 23% 21% 1fr auto; align-items: end; }
+  .filters-row {
+    display: contents;
+  }
+  .filter-actions { order: 1; }
+}
+
 
 .filter-group {
   display: flex; flex-direction: column; gap: 4px;
@@ -1145,8 +1078,8 @@ onActivated(loadEquipment);
 
 .filter-group .form-control:focus,
 .filter-group .form-control-sm:focus {
-  border-color: #80bdff; outline: 0;
-  box-shadow: 0 0 0 0.2rem rgba(0, 123, 255, 0.25);
+  border-color: var(--color-primary-ring); outline: 0;
+  box-shadow: 0 0 0 0.2rem rgba(var(--color-primary-rgb), 0.25);
 }
 
 .filter-actions {
@@ -1185,8 +1118,8 @@ onActivated(loadEquipment);
   font-size: 13px; width: 100%; background: white; height: 30px;
 }
 .sidebar-filter-group .form-control-sm:focus {
-  border-color: #80bdff; outline: 0;
-  box-shadow: 0 0 0 0.2rem rgba(0, 123, 255, 0.25);
+  border-color: var(--color-primary-ring); outline: 0;
+  box-shadow: 0 0 0 0.2rem rgba(var(--color-primary-rgb), 0.25);
 }
 
 /* ============================================
@@ -1204,12 +1137,10 @@ onActivated(loadEquipment);
   min-width: 16px; text-align: center;
 }
 .btn-sm { padding: 3px 10px; font-size: 12.5px; height: 30px; }
-.btn-primary { background: #0d6efd; color: white; border-color: #0d6efd; }
-.btn-primary:hover { background: #0b5ed7; border-color: #0a58ca; }
+.btn-primary { background: var(--color-primary); color: white; border-color: var(--color-primary); }
+.btn-primary:hover { background: var(--color-primary-dark); border-color: var(--color-primary-dark); }
 .btn-outline-secondary { background: transparent; color: #6c757d; border: 1px solid #6c757d; }
 .btn-outline-secondary:hover { background: #6c757d; color: white; }
-.btn-warning { background: #ffc107; color: #212529; border-color: #ffc107; }
-.btn-warning:hover { background: #e0a800; border-color: #d39e00; }
 .btn-reset {
   width: 100%; margin-top: 2px; justify-content: center;
   height: 30px; font-size: 12px; padding: 0 12px;
@@ -1228,7 +1159,7 @@ onActivated(loadEquipment);
   transition: all 0.2s; border: 1px solid transparent;
 }
 .tag-option:hover { background: #e9ecef; }
-.tag-option.active { background: #e7f1ff; color: #0d6efd; border-color: #0d6efd; }
+.tag-option.active { background: var(--color-primary-light); color: var(--color-primary); border-color: var(--color-primary); }
 .tag-option .tag-check { font-size: 10px; }
 .no-tags { color: #adb5bd; font-size: 12px; }
 
@@ -1390,17 +1321,34 @@ onActivated(loadEquipment);
   margin-top: 16px;
 }
 .show-all-btn {
-  color: #007bba;
-  border: 1px solid #007bba;
+  color: var(--color-primary);
+  border: 1px solid var(--color-primary);
   background: white;
   white-space: nowrap;
 }
 .show-all-btn:hover, .show-all-btn:focus-visible, .show-all-btn.show-all-active {
-  background: #007bba;
+  background: var(--color-primary);
   color: white;
 }
 @media (max-width: 1275px) {
   .toolbar-row-secondary { flex-wrap: wrap; }
   .toolbar-row-secondary .show-all-btn { flex: 0 0 auto; min-width: max-content; }
 }
+
+.equipment-details-dialog { position: fixed; inset: 0; margin: auto; overflow-y: auto; width: min(850px, calc(100vw - 24px)); max-height: calc(100dvh - 32px);
+  border: 1px solid var(--color-border); border-radius: 12px; padding: 20px; color: var(--color-text); }
+.equipment-details-dialog article { display:grid; grid-template-columns:minmax(0, 2fr) minmax(0, 3fr); gap:16px; }
+.equipment-details-dialog article > :not(.photo-gallery,dl) { grid-column:1/-1; }
+.equipment-details-dialog article > img { max-height:370px; object-fit:contain; border-radius:10px; background:var(--color-bg); }
+.equipment-details-dialog article:not(:has(.photo-gallery)) dl { grid-column:1/-1; }
+.equipment-details-dialog article :is(dt,dd) { border-bottom:1px solid var(--color-border); padding:5px 0; font-size:14px; }
+.equipment-details-dialog article dt { color:var(--color-text-secondary); overflow-wrap:anywhere; }
+.equipment-details-dialog header h2 { font-size:21px; overflow-wrap:anywhere; }
+@media(max-width:700px){.equipment-details-dialog article {display:block} .equipment-details-dialog article > img {max-height:210px}}
+.equipment-details-dialog::backdrop { background: rgba(23, 43, 60, .4); }
+.equipment-details-dialog header { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
+.equipment-details-dialog img { display: block; width: 100%; max-height: 200px; object-fit: contain; margin-block: 12px; }
+.equipment-details-dialog dl { display: grid; grid-template-columns: minmax(100px, 1fr) minmax(0, 2fr); gap: 6px 12px; }
+.equipment-details-dialog dd { margin: 0; overflow-wrap: anywhere; }
+.equipment-description { white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>

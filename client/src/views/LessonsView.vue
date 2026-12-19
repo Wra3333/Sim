@@ -7,18 +7,14 @@
       </h2>
       <p>Управление занятиями</p>
 
-      <ProblemLessonsAlert
-        v-if="!loading"
-        :lessons="lessonsItems"
-        :equipment-list="allEquipment"
-        :on-replace-click="openEditForm"
-      />
+      <AttentionPanel v-if="isNarrow || isMobile" ref="notices" kind="lessons" :editable="canCreate" @edit="openEditForm" />
 
       <div class="toolbar">
+        <ReportButton kind="lessons" :filters="pageQuery" :items="paginatedItems" :total="totalItems" />
         <button
-          v-if="authStore.hasRole('admin', 'methodist', 'lab_assistant')"
+          v-if="canCreate"
           class="btn btn-primary"
-          @click="openCreateForm"
+          @click="toggleCreateForm"
         >
           <IconPlus class="btn-icon" />
           <span class="btn-text">Создать занятие</span>
@@ -26,13 +22,12 @@
 
         <ShowAllButton
           v-if="!loading && showPagination"
-          :count="filteredLessons.length"
+          :count="totalItems"
           :expanded="showAll"
           @toggle="toggleShowAll"
         />
 
         <button
-          v-if="isNarrow || isMobile"
           class="btn btn-outline-secondary toolbar-filters btn-mobile-icon"
           :class="{ 'btn-active': mobileFiltersOpen }"
           @click="mobileFiltersOpen = true"
@@ -47,6 +42,7 @@
         </span>
       </div>
 
+      <FilterTabs :model-value="quickFilter" label="Быстрый фильтр по дате" :options="lessonPresets" @update:model-value="setQuickFilter" />
       <!-- Таблица при достаточной ширине контейнера -->
       <template v-if="!isMobile">
         <!-- Встроенные фильтры на широком контейнере -->
@@ -103,7 +99,7 @@
 
         <LessonsTableSkeleton v-if="loading" />
 
-        <div v-else-if="filteredLessons.length === 0" class="empty-state">
+        <div v-else-if="paginatedItems.length === 0" v-show="!pageFailed" class="empty-state">
           <IconList class="empty-icon" />
           <span>Нет занятий</span>
         </div>
@@ -112,25 +108,11 @@
           <table class="lessons-table">
             <thead>
               <tr>
-                <th class="col-when sortable" :class="{ 'sort-active': sortField === 'date' }" @click="toggleSort('date')">
-                  Когда
-                  <span class="sort-icon" v-if="sortField === 'date'">{{ sortDirection === 'desc' ? '↓' : '↑' }}</span>
-                </th>
-                <th class="col-education">Образование</th>
-                <th class="col-title sortable" :class="{ 'sort-active': sortField === 'title' }" @click="toggleSort('title')">
-                  Название
-                  <span class="sort-icon" v-if="sortField === 'title'">{{ sortDirection === 'desc' ? '↓' : '↑' }}</span>
-                </th>
-                <th class="col-group">Группа</th>
-                <th class="col-teacher">Преподаватель</th>
-                <th class="col-created sortable" :class="{ 'sort-active': sortField === 'created_at' }" @click="toggleSort('created_at')">
-                  Дата создания
-                  <span class="sort-icon" v-if="sortField === 'created_at'">{{ sortDirection === 'desc' ? '↓' : '↑' }}</span>
-                </th>
-                <th class="col-students">Студентов</th>
-                <th class="col-status sortable" :class="{ 'sort-active': sortField === 'status' }" @click="toggleSort('status')">
-                  Статус
-                  <span class="sort-icon" v-if="sortField === 'status'">{{ sortDirection === 'desc' ? '↓' : '↑' }}</span>
+                <th v-for="column in sortColumns" :key="column.key" :class="column.css" scope="col"
+                    :aria-sort="sortField === column.key ? (sortDirection === 'desc' ? 'descending' : 'ascending') : null">
+                  <button type="button" @click="toggleSort(column.key)">
+                    {{ column.label }}<span aria-hidden="true">{{ sortField === column.key ? (sortDirection === 'desc' ? '↓' : '↑') : '↕' }}</span>
+                  </button>
                 </th>
                 <th class="col-actions">Действия</th>
               </tr>
@@ -142,6 +124,7 @@
                 :lesson="lesson"
                 @row-click="openEditForm"
                 @complete="completeLesson"
+                @cancel="cancelLesson"
                 @edit="openEditForm"
                 @duplicate="duplicateLesson"
                 @delete="deleteLesson"
@@ -155,24 +138,29 @@
       <template v-else>
         <LessonsTableSkeleton v-if="loading" />
 
-        <div v-else-if="filteredLessons.length === 0" class="empty-state">
+        <div v-else-if="paginatedItems.length === 0" v-show="!pageFailed" class="empty-state">
           <IconList class="empty-icon" />
           <span>Нет занятий</span>
         </div>
 
         <div v-else class="lessons-cards">
+          <small v-if="canCreate && paginatedItems.some(item => item.status === 'Запланировано')" class="swipe-help">Смахните карточку занятия<br>← Провести · Отменить →</small>
           <LessonMobileCard
             v-for="lesson in paginatedItems"
             :key="lesson.id"
             :lesson="lesson"
             @edit="openEditForm"
             @complete="completeLesson"
+                @cancel="cancelLesson"
             @duplicate="duplicateLesson"
             @delete="deleteLesson"
           />
         </div>
       </template>
 
+      <PageLoadError v-if="pageFailed" :partial="paginatedItems.length > 0" @retry="retryPage" />
+      <div v-else-if="hasMore && !loading && !loadingMore" ref="pageSentinel" style="height: 1px"></div>
+      <span v-if="loadingMore" role="status">Загрузка…</span>
       <Pagination
         v-if="!loading && showPagination && !showAll"
         v-model:current-page="currentPage"
@@ -221,7 +209,7 @@
                   <input v-model="lessonsFilters.search" type="text" class="form-control" placeholder="Поиск по названию..." />
                 </div>
                 <div class="drawer-advanced-filters">
-                  <LessonsAdvancedFilters />
+                  <LessonsAdvancedFilters :lessons="lessonsItems" />
                 </div>
               </div>
               <div class="drawer-footer">
@@ -235,10 +223,12 @@
         </div>
       </transition>
 
-      <LessonFormDrawer
+      <LessonFormDrawer ref="formDrawer"
         :visible="showForm"
         :lesson="editingItem"
         :duplicate-source="duplicatingItem"
+        :equipment-options="allEquipment"
+        :template-options="templatesItems"
         :lessons="lessonsItems"
         @close="closeForm"
         @save="onSaved"
@@ -258,52 +248,83 @@
 
     <!-- Сайдбар на широком контейнере -->
     <div v-if="!isNarrow && !isMobile" class="lessons-sidebar">
+      <AttentionPanel ref="notices" kind="lessons" :editable="canCreate" @edit="openEditForm" />
       <LessonsWithoutEquipmentSidebar
         v-if="!loading"
-        :lessons="lessonsItems"
+        :lessons="missingLessons"
+        :total="missingTotal"
+        @load-more="loadMissing"
         @edit="openEditForm"
       />
-      <LessonsAdvancedFilters />
     </div>
   </div>
 </template>
 
 <script setup>
+import ReportButton from '../components/ReportButton.vue';
 import ShowAllButton from '../components/ShowAllButton.vue';
-import { includesLessonTeacher } from '../composables/lessonTeachers';
-import { ref, computed, onMounted, onActivated, watch, onBeforeUnmount } from 'vue';
+import { ref, computed, onMounted, onActivated, onBeforeUnmount, watch } from 'vue';
 import { storeToRefs } from 'pinia';
-import { useLessonsStore, useTemplatesStore, useEquipmentStore } from '../stores';
+import { useLessonsStore } from '../stores';
 import { useUiStore } from '../stores/ui.store';
 import { useToastStore } from '../stores/toastStore';
 import { useAuthStore } from '../stores/auth.store';
 import { useUrlSync } from '../composables/useUrlSync';
+import { useFormShortcut } from '../composables/useFormShortcut';
 import { useConfirm } from '../composables/useConfirm';
 import LessonCard from '../components/lessons/LessonCard.vue';
 import LessonMobileCard from '../components/lessons/LessonMobileCard.vue';
 import LessonFormDrawer from '../components/lessons/LessonFormDrawer.vue';
 import LessonsTableSkeleton from '../components/lessons/LessonsTableSkeleton.vue';
 import ConfirmModal from '../components/ConfirmModal.vue';
-import ProblemLessonsAlert from '../components/ProblemLessonsAlert.vue';
+import AttentionPanel from '../components/AttentionPanel.vue';
+const notices = ref(null);
 import LessonsWithoutEquipmentSidebar from '../components/lessons/LessonsWithoutEquipmentSidebar.vue';
 import LessonsAdvancedFilters from '../components/lessons/LessonsAdvancedFilters.vue';
+import { refDebounced } from '@vueuse/core';
+import { cleanPageFilters, useServerPages } from '../composables/useServerPages';
+import { lessonsApi, equipmentApi, templatesApi } from '../api';
+import FilterTabs from '../components/FilterTabs.vue';
 import Pagination from '../components/Pagination.vue';
+import PageLoadError from '../components/PageLoadError.vue';
 import {
   IconLessons, IconPlus, IconReset, IconList, IconFilter
 } from '../components/icons';
 
 const uiStore = useUiStore();
 const lessonsStore = useLessonsStore();
-const templatesStore = useTemplatesStore();
-const equipmentStore = useEquipmentStore();
 const toast = useToastStore();
 const authStore = useAuthStore();
+const canCreate = computed(() => authStore.hasRole('admin', 'methodist', 'lab_assistant'));
 
 const { show, config, confirm, onConfirm, onCancel } = useConfirm();
 
-const { items: lessonsItems } = storeToRefs(lessonsStore);
-const { items: templatesItems } = storeToRefs(templatesStore);
-const { allEquipment } = storeToRefs(equipmentStore);
+const lessonsItems = ref([]);
+const uniqueGroups = ref([]);
+const missingLessons = ref([]);
+const missingTotal = ref(0);
+const missingPage = ref(1);
+let missingRequest = 0;
+let missingBusy = false;
+async function loadMissing(reset = false) {
+  if (!reset && missingBusy) return;
+  const id = ++missingRequest;
+  missingBusy = true;
+  const page = reset ? 1 : missingPage.value + 1;
+  try {
+    const { data } = await lessonsApi.attention('missing', page);
+    if (id !== missingRequest) return;
+    missingLessons.value = reset ? data.items : [...missingLessons.value, ...data.items];
+    missingPage.value = page;
+    missingTotal.value = data.total;
+  } catch {
+    if (id === missingRequest) toast.error('Не удалось загрузить занятия без оборудования');
+  } finally {
+    if (id === missingRequest) missingBusy = false;
+  }
+}
+const templatesItems = ref([]);
+const allEquipment = ref([]);
 const { filters, pagination, editing } = storeToRefs(uiStore);
 
 // Адаптация по доступной ширине страницы, включая открытое боковое меню.
@@ -335,24 +356,19 @@ onBeforeUnmount(() => {
 
 const { openFromUrl } = useUrlSync({
   resolvers: {
-    lesson: async (id) => {
-      if (lessonsItems.value.length === 0) await lessonsStore.fetchAll();
-      return lessonsItems.value.find((l) => l.id === id) ?? null;
-    }
+    lesson: async id => (await lessonsApi.getById(id)).data
   }
 });
 
-const loading = ref(true);
+const focusedItem = ref(null);
 
-const editingItem = computed(() =>
-  lessonsItems.value.find((l) => l.id === editing.value.lesson) || null
-);
+const editingItem = computed(() => editing.value.lesson === focusedItem.value?.id ? focusedItem.value : null);
 
 // ← Копия занятия для дублирования (без id)
 const duplicatingItem = computed(() => {
   const id = uiStore.duplicating?.lesson;
   if (!id) return null;
-  const src = lessonsItems.value.find((l) => l.id === id);
+  const src = focusedItem.value;
   if (!src) return null;
 
   const { id: _omit, created_at, updated_at, ...rest } = src;
@@ -389,6 +405,14 @@ const sortDirection = computed({
   set: (val) => { lessonsFilters.value = { ...lessonsFilters.value, sortDirection: val }; }
 });
 
+const sortColumns = [
+  { key: 'date', label: 'Когда', css: 'col-when' },
+  { key: 'title', label: 'Занятие', css: 'col-title' },
+  { key: 'group', label: 'Группа', css: 'col-group' },
+  { key: 'teacher', label: 'Преподаватель', css: 'col-teacher' },
+  { key: 'students_count', label: 'Студентов', css: 'col-students' },
+  { key: 'status', label: 'Статус', css: 'col-status' }
+];
 const toggleSort = (field) => {
   if (sortField.value === field) {
     sortDirection.value = sortDirection.value === 'desc' ? 'asc' : 'desc';
@@ -425,163 +449,97 @@ const activeFiltersCount = computed(() => {
   return n;
 });
 
-const filterConfig = {
-  status: { filterFn: (item, value) => !value || item.status === value },
-  group: { filterFn: (item, value) => !value || item.group === value },
-  faculty: { filterFn: (item, value) => !value || item.faculty === value },
-  specialty: { filterFn: (item, value) => !value || item.specialty === value },
-  course: { filterFn: (item, value) => !value || String(item.course) === String(value) },
-  participant_type: { filterFn: (item, value) => !value || item.participant_type === value },
-  teacher: { filterFn: (item, value) => includesLessonTeacher(item.teacher, value) },
-  search: {
-    filterFn: (item, value) => {
-      if (!value) return true;
-      const query = value.toLowerCase().trim();
-      return item.title?.toLowerCase().includes(query)
-          || item.teacher?.toLowerCase().includes(query)
-          || item.group?.toLowerCase().includes(query);
-    }
-  },
-  dateFrom: {
-    filterFn: (item, value) => {
-      if (!value) return true;
-      const from = new Date(value); from.setHours(0, 0, 0, 0);
-      return new Date(item.date) >= from;
-    }
-  },
-  dateTo: {
-    filterFn: (item, value) => {
-      if (!value) return true;
-      const to = new Date(value); to.setHours(23, 59, 59, 999);
-      return new Date(item.date) <= to;
-    }
-  }
-};
-
-const filteredLessons = computed(() => {
-  const list = [...lessonsItems.value];
-  const field = sortField.value;
-  const dir = sortDirection.value === 'desc' ? -1 : 1;
-
-  list.sort((a, b) => {
-    let va, vb;
-    if (field === 'created_at') {
-      va = new Date(a.created_at).getTime() || 0;
-      vb = new Date(b.created_at).getTime() || 0;
-      return (va - vb) * dir;
-    }
-    if (field === 'date') {
-      va = new Date(a.date).getTime() || 0;
-      vb = new Date(b.date).getTime() || 0;
-      return (va - vb) * dir;
-    }
-    if (field === 'title') {
-      va = (a.title || '').toLowerCase();
-      vb = (b.title || '').toLowerCase();
-    } else if (field === 'status') {
-      const order = { 'Запланировано': 0, 'Проведено': 1, 'Отменено': 2 };
-      va = order[a.status] ?? 99;
-      vb = order[b.status] ?? 99;
-    } else {
-      return 0;
-    }
-    if (va < vb) return -1 * dir;
-    if (va > vb) return 1 * dir;
-    return 0;
-  });
-
-  const allFilters = { ...lessonsFilters.value };
-
-  return list.filter(item => {
-    let result = true;
-    for (const [key, cfg] of Object.entries(filterConfig)) {
-      const filterValue = allFilters[key];
-      if (filterValue !== undefined && filterValue !== null && filterValue !== '') {
-        if (Array.isArray(filterValue)) {
-          if (filterValue.length > 0) result = result && cfg.filterFn(item, filterValue);
-        } else {
-          result = result && cfg.filterFn(item, filterValue);
-        }
-      }
-    }
-    return result;
-  });
-});
-
-const uniqueGroups = computed(() => {
-  const groups = lessonsItems.value
-    .map((item) => item.group)
-    .filter((g) => g && g.trim() !== '');
-  return [...new Set(groups)].sort();
-});
-
-const showAll = ref(false);
-const toggleShowAll = () => {
-  showAll.value = !showAll.value;
-  currentPage.value = 1;
-};
 const pageSize = 7;
+const searchTerm = refDebounced(computed(() => lessonsFilters.value.search?.trim()), 200);
+const pageQuery = computed(() => {
+  const { sortField, sortDirection, search, ...filters } = lessonsFilters.value;
+  return cleanPageFilters({ ...filters, search: searchTerm.value, sortField, sortDirection });
+});
+const {
+  items: paginatedItems, total: totalItems, loading, loadingMore, failed: pageFailed,
+  sentinel: pageSentinel, hasMore, showAll, totalPages, showPagination,
+  toggleShowAll, load: loadPage, retry: retryPage
+} = useServerPages({
+  page: currentPage, pageSize, filters: pageQuery,
+  request: async params => (await lessonsApi.getAll(params)).data
+});
 const resetPage = () => { currentPage.value = 1; };
 
-const totalPages = computed(() =>
-  Math.ceil(filteredLessons.value.length / pageSize) || 1
-);
+async function loadData() {
+  notices.value?.refresh();
+  await Promise.allSettled([
+    loadPage(),
+    lessonsApi.options().then(({ data }) => { lessonsItems.value = data.dimensions; uniqueGroups.value = data.groups; }),
+    loadMissing(true)
+  ]);
+}
 
-const paginatedItems = computed(() => {
-  if (showAll.value) return filteredLessons.value;
-  const start = (currentPage.value - 1) * pageSize;
-  return filteredLessons.value.slice(start, start + pageSize);
-});
-
-const showPagination = computed(() => filteredLessons.value.length > pageSize);
-watch(showPagination, hasPages => {
-  if (!hasPages) showAll.value = false;
-});
-
-const loadData = async () => {
-  loading.value = true;
+const quickFilter = ref('');
+const lessonPresets = [
+  { value: '', label: 'Все даты' }, { value: 'today', label: 'Сегодня' },
+  { value: 'week', label: 'На этой неделе' }, { value: 'nextWeek', label: 'На следующей неделе' },
+  { value: 'overdue', label: 'Просроченные' }
+];
+const localDate = date => [
+  date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')
+].join('-');
+function setQuickFilter(value) {
+  quickFilter.value = value;
+  const now = new Date();
+  const monday = new Date(now);
+  monday.setDate(now.getDate() - (now.getDay() + 6) % 7);
+  if (value === 'nextWeek') monday.setDate(monday.getDate() + 7);
+  const week = value === 'week' || value === 'nextWeek';
+  const sunday = new Date(monday);
+  sunday.setDate(monday.getDate() + 6);
+  lessonsFilters.value = {
+    ...lessonsFilters.value,
+    dateFrom: value === 'today' ? localDate(now) : week ? localDate(monday) : '',
+    dateTo: value === 'today' ? localDate(now) : week ? localDate(sunday) : '',
+    status: value === 'overdue' ? 'Запланировано' : '',
+    timing: value === 'overdue' ? value : '',
+    cutoff: value === 'overdue' ? localDate(now) + 'T' + now.toTimeString().slice(0, 8) : ''
+  };
+}
+async function cancelLesson(lesson) {
+  if (!canCreate.value || lesson.status !== 'Запланировано') return;
+  const accepted = await confirm({
+    title: 'Отменить занятие',
+    message: 'Перевести занятие «' + lesson.title + '» в статус «Отменено»?',
+    confirmText: 'Отменить занятие',
+    confirmVariant: 'warning'
+  });
+  if (!accepted) return;
   try {
-    await Promise.all([
-      lessonsStore.fetchAll(),
-      templatesStore.fetchAll(),
-      equipmentStore.fetchAll()
-    ]);
+    await lessonsStore.update(lesson.id, { status: 'Отменено' });
+    await loadData();
+    toast.success('Занятие отменено');
   } catch (error) {
-    console.error('Error loading data:', error);
-    toast.error('Ошибка загрузки данных');
-  } finally {
-    loading.value = false;
+    toast.error(error.response?.data?.message || 'Не удалось отменить занятие');
   }
-};
+}
 
 const resetAllFilters = () => {
+  quickFilter.value = '';
   uiStore.resetFilters('lessons');
   resetPage();
   mobileFiltersOpen.value = false;
 };
 
-const handleKeydown = (e) => {
-  if (isMobile.value) return;
-  if (e.key === 'Enter') {
-    const tag = e.target.tagName.toLowerCase();
-    if (tag !== 'input' && tag !== 'textarea' && tag !== 'select') {
-      e.preventDefault();
-      if (showForm.value) closeForm();
-      else openCreateForm();
-    }
-  }
-};
-
 const openCreateForm = () => uiStore.openCreate('lesson');
 
-const openEditForm = (lesson) => {
+const openEditForm = async (lesson) => {
   if (!lesson?.id) return;
-  uiStore.openEdit('lesson', lesson.id);
+  try {
+    focusedItem.value = (await lessonsApi.getById(lesson.id)).data;
+    uiStore.openEdit('lesson', lesson.id);
+  } catch { toast.error('Не удалось открыть занятие'); }
 };
 
 // ← Дублирование занятия
 const duplicateLesson = (lesson) => {
   if (!lesson?.id) return;
+  focusedItem.value = lesson;
   uiStore.openDuplicate('lesson', lesson.id);
 };
 
@@ -628,36 +586,37 @@ const deleteLesson = async (id) => {
   }
 };
 
-watch(
-  [
-    () => lessonsFilters.value.status,
-    () => lessonsFilters.value.group,
-    () => lessonsFilters.value.faculty,
-    () => lessonsFilters.value.specialty,
-    () => lessonsFilters.value.course,
-    () => lessonsFilters.value.participant_type,
-    () => lessonsFilters.value.teacher,
-    () => lessonsFilters.value.search,
-    () => lessonsFilters.value.dateFrom,
-    () => lessonsFilters.value.dateTo
-  ],
-  () => { resetPage(); },
-  { deep: true }
-);
-
+onBeforeUnmount(() => window.removeEventListener('paged-list-refresh', loadData));
 onMounted(async () => {
+  window.addEventListener('paged-list-refresh', loadData);
+
   await loadData();
   const { found, item, id } = await openFromUrl('lesson');
-  if (found) openEditForm(item);
+  if (found) {
+    focusedItem.value = item;
+    uiStore.openEdit('lesson', item.id);
+  }
   else if (id) toast.warning(`Занятие с ID ${id} не найдено`);
-  document.addEventListener('keydown', handleKeydown);
 });
 
-onActivated(() => { loadData(); });
 
-onBeforeUnmount(() => {
-  document.removeEventListener('keydown', handleKeydown);
+const formDrawer = ref(null);
+watch(showForm, visible => {
+  if (!visible) return;
+  Promise.all([templatesApi.getAll({ catalog: true }), equipmentApi.getAll({ catalog: true })]).then(([templates, equipment]) => {
+    templatesItems.value = templates.data;
+    allEquipment.value = equipment.data;
+  }).catch(() => toast.error('Не удалось загрузить справочники формы'));
 });
+const toggleCreateForm = useFormShortcut({
+  open: openCreateForm,
+  close: () => formDrawer.value?.requestClose(),
+  visible: showForm,
+  canOpen: canCreate,
+  blocked: () => mobileFiltersOpen.value || show.value
+});
+import { useNoticeTarget } from '../composables/useNoticeTarget'
+useNoticeTarget('/lessons', lessonsApi, (item) => { focusedItem.value = item; uiStore.openEdit('lesson', item.id) }, () => canCreate.value)
 </script>
 
 <style scoped>
@@ -672,7 +631,7 @@ h2 {
   font-size: 24px; font-weight: 600; margin-bottom: 4px;
   color: #212529; display: flex; align-items: center; gap: 8px;
 }
-h2 .title-icon { width: 24px; height: 24px; stroke: #212529; }
+h2 .title-icon { width: 24px; height: 24px; stroke: currentColor; }
 p { color: #6c757d; margin-bottom: 16px; }
 
 .toolbar {
@@ -680,7 +639,9 @@ p { color: #6c757d; margin-bottom: 16px; }
   margin: 16px 0; gap: 8px; flex-wrap: wrap;
 }
 
-.toolbar-filters, .hotkey-hint { margin-inline-start: auto; }
+.toolbar .toolbar-filters { margin-inline-start: 0; }
+.hotkey-hint { margin-inline-start:auto; }
+.lessons-main .toolbar > :deep(button.btn) { height:40px; min-height:40px; }
 .hotkey-hint { font-size: 12px; color: #6c757d; }
 .hotkey-hint kbd {
   background: #f1f3f5; padding: 1px 8px; border-radius: 4px;
@@ -698,14 +659,14 @@ p { color: #6c757d; margin-bottom: 16px; }
   padding: 0 6px; font-size: 10.5px; line-height: 16px;
   min-width: 16px; text-align: center;
 }
-.btn-primary { background: #0d6efd; color: white; border-color: #0d6efd; }
-.btn-primary:hover { background: #0b5ed7; border-color: #0a58ca; }
+.btn-primary { background: var(--color-primary); color: white; border-color: var(--color-primary); }
+.btn-primary:hover { background: var(--color-primary-dark); border-color: var(--color-primary-dark); }
 .btn-outline-secondary { background: transparent; color: #6c757d; border: 1px solid #6c757d; }
 .btn-outline-secondary:hover { background: #6c757d; color: white; }
 .btn-active {
-  background: #e7f1ff !important;
-  color: #0d6efd !important;
-  border-color: #0d6efd !important;
+  background: var(--color-primary-light) !important;
+  color: var(--color-primary) !important;
+  border-color: var(--color-primary) !important;
 }
 
 .filters {
@@ -730,8 +691,8 @@ p { color: #6c757d; margin-bottom: 16px; }
   font-size: 14px; background: white; width: 100%; min-width: 0; box-sizing: border-box;
 }
 .filter-group .form-control:focus {
-  border-color: #80bdff; outline: 0;
-  box-shadow: 0 0 0 0.2rem rgba(0, 123, 255, 0.25);
+  border-color: var(--color-primary-ring); outline: 0;
+  box-shadow: 0 0 0 0.2rem rgba(var(--color-primary-rgb), 0.25);
 }
 
 .date-filters { min-width: 200px; flex: 0 0 auto; }
@@ -786,13 +747,13 @@ p { color: #6c757d; margin-bottom: 16px; }
   white-space: normal;
 }
 .lessons-table th.sortable:hover { background: #e9ecef; }
-.lessons-table th.sort-active { color: #0d6efd; }
+.lessons-table th.sort-active { color: var(--color-primary); }
 
 .sort-icon {
   display: inline-block;
   margin-left: 4px;
   font-size: 12px;
-  color: #0d6efd;
+  color: var(--color-primary);
   font-weight: 700;
 }
 
@@ -804,7 +765,7 @@ p { color: #6c757d; margin-bottom: 16px; }
 .col-created   { width: 10%; }
 .col-students  { width: 7%; text-align: center; }
 .col-status    { width: 10%; }
-.col-actions   { width: 8%; }
+.col-actions { width: 100px; }
 
 .lessons-table td:last-child { cursor: default; }
 
@@ -840,7 +801,7 @@ p { color: #6c757d; margin-bottom: 16px; }
   .col-created   { width: 10%; }
   .col-students  { width: 7%; }
   .col-status    { width: 10%; }
-  .col-actions   { width: 8%; }
+  .col-actions { width: 100px; }
 }
 
 .drawer-overlay {
@@ -949,4 +910,12 @@ p { color: #6c757d; margin-bottom: 16px; }
   align-items: center;
 }
 
+@media (min-width: 1280px) {
+  .table-container { overflow: clip; }
+  .lessons-table thead th { position: sticky; top: 0; z-index: 1; }
+}
+.swipe-help { display:none }
+@media (any-pointer:coarse) {
+  .swipe-help { display:block; grid-column:1/-1; color:#546577; text-align:center; font-size:13px; }
+}
 </style>

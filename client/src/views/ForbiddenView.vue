@@ -28,13 +28,13 @@ p {
 }
 .btn-back {
   padding: 10px 24px;
-  background: #0077c8;
+  background: var(--color-primary);
   color: white;
   text-decoration: none;
   border-radius: 8px;
   font-weight: 500;
 }
 .btn-back:hover {
-  background: #00447c;
+  background: var(--color-primary-dark);
 }
 </style>

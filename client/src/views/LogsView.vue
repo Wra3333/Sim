@@ -86,10 +86,7 @@
           <IconReset class="btn-icon" />
           Сбросить
         </button>
-        <button class="btn btn-primary" @click="applyFilters">
-          <IconSearch class="btn-icon" />
-          Применить
-        </button>
+
       </div>
     </div>
 
@@ -118,14 +115,36 @@
       </div>
     </div>
 
+    <FilterTabs v-model="presentation" label="Вид журнала" :options="[
+      { value: 'timeline', label: 'Лента событий' }, { value: 'table', label: 'Таблица' }
+    ]" />
+    <template v-if="presentation === 'timeline'">
+      <p v-if="loading" role="status">Загрузка…</p>
+      <p v-else-if="!logs.length && !pageFailed">Нет записей</p>
+      <section v-for="[date, events] in timeline" :key="date" class="timeline-day">
+        <h3>{{ date }}</h3>
+        <ol>
+          <li v-for="log in events" :key="log.id">
+            <time :datetime="log.created_at">{{ formatTime(log.created_at) }}</time>
+            <component :is="eventIcon(log)" class="timeline-icon" :class="{ 'timeline-danger': eventIcon(log) === TimelineTrash }" />
+            <div><strong>{{ actionLabel(log) }}</strong>
+              <small class="event-summary">{{ eventSummary(log.details) }}</small>
+              <div class="text-muted">{{ log.user_name || 'Система' }} · {{ getEntityLabel(log.entity) }}<span v-if="log.entity_id"> №{{ log.entity_id }}</span></div>
+            </div>
+            <button type="button" class="btn btn-outline-secondary btn-sm" @click="openDetails(log)">Детали</button>
+          </li>
+        </ol>
+      </section>
+    </template>
+
     <!-- DESKTOP: ТАБЛИЦА -->
-    <template v-if="!isMobile">
+    <template v-else-if="!isMobile">
       <div class="table-container">
         <div v-if="loading" class="text-center text-muted" style="padding: 40px;">
           <IconLoading class="loading-icon" />
           Загрузка...
         </div>
-        <table v-else class="table">
+        <table v-else-if="!pageFailed || logs.length" class="table">
           <thead>
             <tr>
               <th class="col-id">ID</th>
@@ -170,7 +189,7 @@
               <td class="cell-details">
                 <button
                   v-if="log.details"
-                  class="btn btn-sm btn-outline-info"
+                  class="btn btn-sm btn-outline-secondary"
                   @click.stop="openDetails(log)"
                 >
                   <IconEye class="btn-icon" />
@@ -191,7 +210,7 @@
         Загрузка...
       </div>
 
-      <div v-else-if="logs.length === 0" class="empty-state">
+      <div v-else-if="logs.length === 0" v-show="!pageFailed" class="empty-state">
         <IconList class="empty-icon" />
         <span>Нет записей</span>
       </div>
@@ -208,7 +227,10 @@
     </template>
 
     <!-- ПАГИНАЦИЯ -->
-    <button v-if="showPagination" class="btn btn-outline-primary btn-sm my-2" @click="showAll = !showAll; applyFilters()">{{ showAll ? 'Свернуть' : 'Показать все (' + total + ')' }}</button>
+    <button v-if="showPagination" class="btn btn-outline-primary btn-sm my-2" @click="toggleShowAll()">{{ showAll ? 'По страницам' : 'Показать все (' + total + ')' }}</button>
+    <PageLoadError v-if="pageFailed" :partial="logs.length > 0" @retry="retryPage" />
+    <div v-else-if="hasMore && !loading && !loadingMore" ref="pageSentinel" style="height: 1px"></div>
+    <span v-if="loadingMore" role="status">Загрузка…</span>
     <Pagination
       v-if="showPagination && !showAll"
       v-model:current-page="currentPage"
@@ -271,10 +293,7 @@
                 <IconReset class="btn-icon" />
                 Сбросить
               </button>
-              <button class="btn btn-primary" @click="applyFiltersAndClose">
-                <IconSearch class="btn-icon" />
-                Применить
-              </button>
+
             </div>
           </div>
         </transition>
@@ -286,7 +305,7 @@
       <div v-if="selectedLog" class="modal-overlay" @click="closeDetails">
         <div class="modal-content" @click.stop>
           <div class="modal-header">
-            <h3>Детали записи #{{ selectedLog.id }}</h3>
+            <h3>{{ actionLabel(selectedLog) }} · запись №{{ selectedLog.id }}</h3>
             <button class="btn-close" @click="closeDetails">×</button>
           </div>
           <div class="modal-body">
@@ -327,7 +346,7 @@
 
             <div v-if="getDetailsParams(selectedLog.details)" class="params-section">
               <div class="params-header" @click="showParams = !showParams">
-                <span>Параметры действия</span>
+                <span>Результат и изменения</span>
                 <span class="toggle-icon">{{ showParams ? '▼' : '▶' }}</span>
               </div>
               <div v-if="showParams" class="params-grid" :class="{ 'is-mobile': isMobile }">
@@ -367,13 +386,17 @@
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue';
 import { logsApi } from '../api';
+import FilterTabs from '../components/FilterTabs.vue';
+import { IconTrash as TimelineTrash, IconEdit as TimelineEdit, IconPlus as TimelinePlus, IconRestore as TimelineRestore, IconLogout as TimelineLogout } from '../components/icons';
 import Pagination from '../components/Pagination.vue';
+import PageLoadError from '../components/PageLoadError.vue';
+import { useServerPages } from '../composables/useServerPages';
 import ConfirmModal from '../components/ConfirmModal.vue';
 import LogMobileCard from '../components/logs/LogMobileCard.vue';
 import { useToastStore } from '../stores/toastStore';
 import { useFormatters } from '../composables/useFormatters';
 import {
-  IconLogs, IconTrash, IconRefresh, IconReset, IconSearch,
+  IconLogs, IconTrash, IconRefresh, IconReset,
   IconList, IconCalendar, IconLoading, IconEye,
   IconFilter
 } from '../components/icons';
@@ -421,12 +444,8 @@ onBeforeUnmount(() => {
 // ============================================
 //  СОСТОЯНИЕ
 // ============================================
-const logs = ref([]);
-const loading = ref(false);
-const total = ref(0);
 const currentPage = ref(1);
 const pageSize = 8;
-const showAll = ref(false);
 const userOptions = ref([]);
 const pairs = ref([]);
 const entities = computed(() => [...new Set(pairs.value.map(row => row.entity))]);
@@ -441,7 +460,6 @@ const actionLabel = log => {
   const prefix = parseDetails(log.details)?.success === false && !log.action.startsWith('Ошибка') ? 'Ошибка: ' : '';
   return prefix + (actionLabels.value[log.action] || actionLabels.value[log.entity + '.' + method] || log.action);
 };
-const totalPages = ref(1);
 const showCleanupModal = ref(false);
 const cleanupMessage = ref('');
 
@@ -488,55 +506,21 @@ const todayLogs = computed(() => {
 watch(() => filters.value.entity, () => {
   if (!Object.hasOwn(actionOptions.value, filters.value.action)) filters.value.action = '';
 });
-const showPagination = computed(() => totalPages.value > 1);
-
-// ============================================
-//  ЗАГРУЗКА
-// ============================================
-let requestNumber = 0;
-const loadLogs = async () => {
-  const request = ++requestNumber;
-  loading.value = true;
-  try {
-    const params = {
-      page: currentPage.value,
-      limit: pageSize,
-      ...(showAll.value ? { scope: 'all' } : {}),
-      ...filters.value
-    };
-
-    Object.keys(params).forEach((key) => {
-      if (!params[key] && key !== 'page' && key !== 'limit') {
-        delete params[key];
-      }
-    });
-
-    const res = await logsApi.getAll(params);
-    if (request !== requestNumber) return;
-    userOptions.value = res.data.users;
-    pairs.value = res.data.pairs;
-    actionLabels.value = res.data.actions || {};
-    logs.value = res.data.logs || [];
-    total.value = res.data.total || 0;
-    totalPages.value = res.data.totalPages || 1;
-  } catch (error) {
-    console.error('Ошибка загрузки логов:', error);
-    toast.error('Ошибка загрузки логов');
-  } finally {
-    if (request === requestNumber) loading.value = false;
+const {
+  items: logs, total, loading, loadingMore, failed: pageFailed, sentinel: pageSentinel,
+  hasMore, showAll, totalPages, showPagination, toggleShowAll, load: loadLogs, retry: retryPage
+} = useServerPages({
+  page: currentPage, pageSize, filters,
+  request: async params => {
+    const { data } = await logsApi.getAll(Object.fromEntries(Object.entries(params).filter(([, value]) => value)));
+    return { ...data, items: data.logs };
+  },
+  onResult: data => {
+    userOptions.value = data.users;
+    pairs.value = data.pairs;
+    actionLabels.value = data.actions || {};
   }
-};
-
-const applyFilters = () => {
-  if (currentPage.value === 1) loadLogs();
-  else currentPage.value = 1;
-};
-
-const applyFiltersAndClose = () => {
-  applyFilters();
-  mobileFiltersOpen.value = false;
-};
-
+});
 const resetAllFilters = () => {
   filters.value = {
     user_id: '',
@@ -545,17 +529,33 @@ const resetAllFilters = () => {
     date_from: '',
     date_to: ''
   };
-  if (currentPage.value === 1) loadLogs();
-  else currentPage.value = 1;
   mobileFiltersOpen.value = false;
 };
 
 // ============================================
 //  МОДАЛЬНОЕ ОКНО
 // ============================================
+const presentation = ref('timeline');
+const timeline = computed(() => {
+  const days = new Map();
+  for (const log of logs.value) {
+    const date = formatDate(log.created_at);
+    if (!days.has(date)) days.set(date, []);
+    days.get(date).push(log);
+  }
+  return [...days];
+});
+const eventIcon = log => {
+  const action = String(log.action || '').toLowerCase();
+  if (/delete|remove|clean/.test(action)) return TimelineTrash;
+  if (/restore/.test(action)) return TimelineRestore;
+  if (/login|logout|auth/.test(action)) return TimelineLogout;
+  if (/create|import|add/.test(action)) return TimelinePlus;
+  return TimelineEdit;
+};
 const openDetails = (log) => {
   selectedLog.value = log;
-  showParams.value = false;
+  showParams.value = true;
   document.body.style.overflow = 'hidden';
 };
 
@@ -601,6 +601,9 @@ const getDetailsParams = (details) => {
   if (!parsed) return null;
   const rows = {};
   if (typeof parsed.success === 'boolean') rows.result = parsed.success ? 'Успешно' : 'Ошибка';
+  for (const key of ['report','format']) {
+    if (typeof parsed[key] === 'string') rows[key] = parsed[key];
+  }
   for (const key of ['file_id', 'deletedCount', 'created', 'errors', 'records', 'archivedCount', 'updated', 'skipped', 'count']) {
     if (typeof parsed[key] === 'number') rows[key] = parsed[key];
   }
@@ -608,10 +611,19 @@ const getDetailsParams = (details) => {
     if (formatParamKey(key) !== key && !['photo','file'].includes(key) && typeof value !== 'object') rows[key] = value;
   }
   for (const [key, change] of Object.entries(parsed.changes || {})) {
-    rows[key] = formatParamValue(change.before) + ' → ' + formatParamValue(change.after);
+    if (!change || typeof change !== 'object') continue;
+    rows[key] = 'Было: ' + formatParamValue(change.before) + ' → Стало: ' + formatParamValue(change.after);
   }
   return Object.keys(rows).length ? rows : null;
 };
+
+function eventSummary(details) {
+  const rows = getDetailsParams(details);
+  if (!rows) return '';
+  const { result, ...changes } = rows;
+  return [result, ...Object.entries(changes).slice(0, 2).map(([key, value]) =>
+    formatParamKey(key) + ': ' + formatParamValue(value))].filter(Boolean).join(' · ');
+}
 
 const getDetailsDuration = (details) => {
   const parsed = parseDetails(details);
@@ -623,6 +635,8 @@ const getDetailsDuration = (details) => {
 // ============================================
 const formatParamKey = (key) => {
   const labels = {
+    is_archived: 'В архиве',
+    report: 'Отчёт', format: 'Формат',
     result: 'Результат',
     archive: 'Файл резервной копии',
     safetyCopy: 'Копия перед восстановлением',
@@ -679,6 +693,7 @@ const formatParamKey = (key) => {
     is_resolved: 'Закрыта',
     is_active: 'Активна',
     discipline: 'Дисциплина',
+    category: 'Категория',
     module: 'Модуль',
     equipment_list: 'Список оборудования',
     file: 'Файл',
@@ -695,7 +710,12 @@ const formatParamKey = (key) => {
 const formatParamValue = (value) => {
   if (value === null || value === undefined) return '—';
   if (typeof value === 'boolean') return value ? 'Да' : 'Нет';
-  if (typeof value === 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return value.map(formatParamValue).join(', ') || '—';
+  if (typeof value === 'object') return '—';
+  if (value === '') return '—';
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value.split('-').reverse().join('.');
+  const roles = { admin: 'Администратор', methodist: 'Методист', lab_assistant: 'Лаборант', technician: 'Техник' };
+  if (Object.hasOwn(roles, value)) return roles[value];
   if (typeof value === 'string' && value.match(/^\d{4}-\d{2}-\d{2}T/)) {
     return formatDate(value) + ' ' + formatTime(value);
   }
@@ -744,11 +764,12 @@ const getEntityLabel = (entity) => {
   return labels[entity] || entity || '—';
 };
 
-watch(currentPage, () => {
+onMounted(() => {
+  window.addEventListener('paged-list-refresh', refreshLogs);
   loadLogs();
 });
-
-onMounted(loadLogs);
+onBeforeUnmount(() => window.removeEventListener('paged-list-refresh', refreshLogs));
+function refreshLogs() { loadLogs(); }
 </script>
 
 <style scoped>
@@ -785,7 +806,7 @@ onMounted(loadLogs);
   min-width: 0;
 }
 .toolbar-left h2 .title-icon {
-  width: 24px; height: 24px; stroke: #212529; flex-shrink: 0;
+  width: 24px; height: 24px; stroke: currentColor; flex-shrink: 0;
 }
 .toolbar-left h2 .title-text {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -794,7 +815,7 @@ onMounted(loadLogs);
 .toolbar-left .count {
   font-size: 13px; color: #888; white-space: nowrap;
 }
-.toolbar-left .count-blue { color: #0d6efd; }
+.toolbar-left .count-blue { color: var(--color-primary); }
 
 .toolbar-right {
   display: flex;
@@ -814,9 +835,9 @@ onMounted(loadLogs);
 }
 
 .btn-active {
-  background: #e7f1ff !important;
-  color: #0d6efd !important;
-  border-color: #0d6efd !important;
+  background: var(--color-primary-light) !important;
+  color: var(--color-primary) !important;
+  border-color: var(--color-primary) !important;
 }
 
 /* ============================================
@@ -872,9 +893,9 @@ onMounted(loadLogs);
 }
 
 .filter-group .form-control:focus {
-  border-color: #80bdff;
+  border-color: var(--color-primary-ring);
   outline: 0;
-  box-shadow: 0 0 0 0.2rem rgba(0, 123, 255, 0.25);
+  box-shadow: 0 0 0 0.2rem rgba(var(--color-primary-rgb), 0.25);
 }
 
 .date-filters {
@@ -904,8 +925,8 @@ onMounted(loadLogs);
 }
 .btn .btn-icon { width: 16px; height: 16px; stroke: currentColor; }
 
-.btn-primary { background: #0d6efd; color: white; border-color: #0d6efd; }
-.btn-primary:hover { background: #0b5ed7; border-color: #0a58ca; }
+.btn-primary { background: var(--color-primary); color: white; border-color: var(--color-primary); }
+.btn-primary:hover { background: var(--color-primary-dark); border-color: var(--color-primary-dark); }
 
 .btn-outline-secondary {
   background: transparent; color: #6c757d; border-color: #6c757d;
@@ -917,10 +938,7 @@ onMounted(loadLogs);
 }
 .btn-outline-danger:hover { background: #dc3545; color: white; }
 
-.btn-outline-info {
-  background: transparent; color: #0dcaf0; border-color: #0dcaf0;
-}
-.btn-outline-info:hover { background: #0dcaf0; color: white; }
+
 
 .btn-sm { padding: 2px 8px; font-size: 12px; }
 
@@ -947,7 +965,7 @@ onMounted(loadLogs);
 .stat-icon {
   width: 28px; height: 28px;
   display: flex; align-items: center; justify-content: center;
-  color: #0d6efd; flex-shrink: 0;
+  color: var(--color-brand-icon); flex-shrink: 0;
 }
 .stat-icon svg { width: 24px; height: 24px; stroke: currentColor; }
 .stat-value { font-size: 18px; font-weight: 700; color: #1a1a2e; }
@@ -972,10 +990,10 @@ onMounted(loadLogs);
   table-layout: fixed;
 }
 
-.table thead { background: #f4f7fc; }
+.table thead { background: var(--color-bg); }
 
 .table th {
-  background: #f4f7fc;
+  background: var(--color-bg);
   font-weight: 600;
   color: #555;
   border-bottom: 2px solid #e0e0e0;
@@ -1003,11 +1021,11 @@ onMounted(loadLogs);
 
 /* Ширины колонок */
 .col-id         { width: 7%; }
-.col-user       { width: 20%; }
-.col-action     { width: 14%; }
-.col-entity     { width: 14%; }
+.col-user       { width: 17%; }
+.col-action     { width: 22%; }
+.col-entity     { width: 13%; }
 .col-entity-id  { width: 10%; }
-.col-date       { width: 17%; }
+.col-date       { width: 15%; }
 .col-details    { width: 130px; }
 
 .cell-id { color: #6c757d; font-size: 13px; }
@@ -1027,6 +1045,14 @@ onMounted(loadLogs);
 .date-cell .time { font-size: 12px; color: #888; }
 
 .cell-details { white-space: nowrap; text-align: right; }
+
+.cell-action .badge,
+.cell-entity .badge {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
 
 /* ============================================
    БЕЙДЖИ
@@ -1155,7 +1181,7 @@ onMounted(loadLogs);
   padding: 8px 0; font-size: 13px;
 }
 .duration-label { font-weight: 500; color: #495057; }
-.duration-value { color: #0d6efd; font-weight: 600; }
+.duration-value { color: var(--color-primary); font-weight: 600; }
 
 .json-section {
   margin: 12px 0 0 0;
@@ -1359,4 +1385,14 @@ onMounted(loadLogs);
 
   .modal-header h3 { font-size: 16px; }
 }
+
+.event-summary { display: block; overflow-wrap: anywhere; font-size: 13px; margin-block: 3px; }
+.timeline-day h3 { margin: 12px 0; font-size: 15px; }
+.timeline-day ol { list-style: none; padding: 0; margin: 0; border: 1px solid var(--color-border); border-radius: 10px; }
+.timeline-day li { display: grid; grid-template-columns: auto auto minmax(0,1fr) auto; gap: 8px; align-items: center; padding: 10px 12px; }
+.timeline-day li + li { border-top: 1px solid var(--color-border); }
+.timeline-day time, .timeline-day .text-muted { font-size: 12px; }
+.timeline-icon { width: 18px; height: 18px; color: var(--color-text-secondary); }
+.timeline-danger { color: var(--color-danger); }
+@media (max-width: 440px) { .timeline-day li .btn { grid-column: 3; justify-self: start; } }
 </style>

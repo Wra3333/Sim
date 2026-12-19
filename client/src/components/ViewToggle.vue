@@ -70,7 +70,7 @@ defineEmits(['update:modelValue']);
 
 .view-toggle-btn.active {
   background: white;
-  color: #0d6efd;
+  color: var(--color-primary);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
 }
 

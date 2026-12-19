@@ -1,5 +1,5 @@
 <template>
-  <div class="lesson-mobile-card" @click="$emit('edit', lesson)">
+  <div class="lesson-mobile-card" v-swipe="canEdit && lesson.status === 'Запланировано' && {left:['Провести', () => $emit('complete',lesson.id)], right:['Отменить', () => $emit('cancel',lesson)]}" @click="canEdit && $emit('edit', lesson)">
     <div class="card-header">
       <span class="lesson-title">{{ lesson.title || 'Без названия' }}</span>
       <span class="status-badge" :class="statusClass">{{ lesson.status || '—' }}</span>
@@ -22,7 +22,7 @@
       <span class="value">{{ lesson.students_count || 0 }}</span>
     </div>
 
-    <div class="card-actions" @click.stop>
+    <div v-if="canEdit" class="card-actions" @click.stop>
       <button
         v-if="lesson.status === 'Запланировано'"
         class="btn btn-success btn-sm"
@@ -41,19 +41,26 @@
       >
         <IconCopy class="btn-icon" />
       </button>
-      <button class="btn btn-outline-danger btn-sm" @click="$emit('delete', lesson.id)">
-        <IconTrash class="btn-icon" />
-      </button>
+
+          <ActionMenu>
+            <button v-if="lesson.status === 'Запланировано'" type="button" @click="$emit('cancel', lesson)">Отменить занятие</button>
+            <button type="button" class="menu-danger" @click="$emit('delete', lesson.id)">Удалить занятие</button>
+          </ActionMenu>
     </div>
   </div>
 </template>
 
 <script setup>
+import { vSwipe } from '../../composables/swipe'
+import ActionMenu from '../ActionMenu.vue';
+import { useAuthStore } from '../../stores/auth.store';
+const authStore = useAuthStore();
+const canEdit = authStore.hasRole('admin','methodist','lab_assistant');
 import { computed } from 'vue';
-import { IconCheck, IconEdit, IconCopy, IconTrash } from '../icons';
+import { IconCheck, IconEdit, IconCopy } from '../icons';
 
 const props = defineProps({ lesson: { type: Object, required: true } });
-defineEmits(['edit', 'complete', 'duplicate', 'delete']);
+defineEmits(['edit', 'complete', 'duplicate', 'delete', 'cancel']);
 
 const statusClass = computed(() => ({
   'status-planned': props.lesson.status === 'Запланировано',
@@ -113,4 +120,6 @@ const formatDate = (d) => {
   background: #6c757d;
   color: white;
 }
+.card-actions .btn {min-width:40px;min-height:40px}
+.card-row .value {overflow-wrap:anywhere;min-width:0}
 </style>

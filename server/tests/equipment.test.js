@@ -131,6 +131,17 @@ describe('Equipment Service Tests', () => {
       expect(result.length).toBeGreaterThanOrEqual(3);
     });
 
+    it('paginates filtered equipment in stable order and counts archived items separately', async () => {
+      await Equipment.update({ is_archived: true }, { where: { inventory_number: 'LIST-002' } });
+      const params = { search: 'list-', archived: false, limit: 1 };
+      const first = await invoke(equipmentService.actions.query, { params: { ...params, page: 1 } });
+      const second = await invoke(equipmentService.actions.query, { params: { ...params, page: 2 } });
+      expect(first.total).toBe(2);
+      expect(first.archivedCount).toBe(1);
+      expect(first.items.map(item => item.inventory_number)).toEqual(['LIST-001']);
+      expect(second.items.map(item => item.inventory_number)).toEqual(['LIST-003']);
+    });
+
     it('should filter by working_status', async () => {
       const result = await invoke(equipmentService.actions.list, {
         params: { working_status: 'Исправен' }

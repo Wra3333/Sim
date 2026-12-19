@@ -3,7 +3,7 @@
     <div class="auth-card">
       <div class="auth-header">
         <div class="auth-logo">
-          <IconLogo color="#00447c" class="logo-icon" />
+          <IconLogo class="logo-icon" />
         </div>
         <h1>Вход в систему</h1>
         <p class="subtitle">Введите свои учетные данные</p>
@@ -31,18 +31,33 @@
         </div>
 
         <div class="form-group">
-          <label>
+          <label for="login-password">
             <IconLock class="label-icon" />
             Пароль
           </label>
-          <input
-            v-model="password"
-            type="password"
-            class="form-control"
-            placeholder="Введите пароль"
-            required
-            autocomplete="current-password"
-          />
+          <div class="password-field">
+            <input
+              id="login-password"
+              v-model="password"
+              :type="passwordVisible ? 'text' : 'password'"
+              class="form-control"
+              placeholder="Введите пароль"
+              required
+              autocomplete="current-password"
+              spellcheck="false"
+            />
+            <button
+              type="button"
+              class="password-toggle"
+              :aria-label="passwordVisible ? 'Скрыть пароль' : 'Показать пароль'"
+              :title="passwordVisible ? 'Скрыть пароль' : 'Показать пароль'"
+              aria-controls="login-password"
+              @click="passwordVisible = !passwordVisible"
+            >
+              <IconEyeOff v-if="passwordVisible" aria-hidden="true" />
+              <IconEye v-else aria-hidden="true" />
+            </button>
+          </div>
         </div>
 
         <button type="submit" class="btn btn-primary" :disabled="loading">
@@ -62,6 +77,8 @@ import {
   IconLogo,
   IconUser,
   IconLock,
+  IconEye,
+  IconEyeOff,
   IconAlert,
   IconLogout
 } from '../../components/icons';
@@ -71,6 +88,7 @@ const authStore = useAuthStore();
 
 const email = ref('');
 const password = ref('');
+const passwordVisible = ref(false);
 const loading = ref(false);
 const error = ref('');
 
@@ -101,33 +119,27 @@ const handleSubmit = async () => {
   align-items: center;
   justify-content: center;
   min-height: 100vh;
-  background: #f5f8fa;
-}
-.auth-page{
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 100vh;
-  background: #f5f8fa;
-}
-.auth-page .logo-wrapper{
-  display: block;
+  padding-inline: 16px;
+  background: var(--color-bg);
 }
 
 .auth-card {
   background: white;
-  padding: 45px 65px 100px;
+  padding: 45px clamp(20px, 9vw, 65px) 100px;
   border-radius: 16px;
   box-shadow: 0 4px 24px rgba(0, 0, 0, 0.06);
   width: 100%;
-  max-width: 630px;
-  border: 1px solid #e8ecf1;
+  max-width: 720px;
+  border: 1px solid var(--color-border);
+  border-top: 4px solid var(--color-primary);
 }
 
 .auth-header {
   text-align: center;
   margin-bottom: 28px;
 }
+
+.auth-logo .logo-icon { max-width: 300px; }
 
 .auth-logo {
   display: flex;
@@ -199,14 +211,56 @@ const handleSubmit = async () => {
 }
 
 .form-control:focus {
-  border-color: #0077c8;
+  border-color: var(--color-primary);
   outline: none;
-  box-shadow: 0 0 0 3px rgba(0, 119, 200, 0.12);
+  box-shadow: 0 0 0 3px rgba(var(--color-primary-rgb), 0.12);
   background: white;
 }
 
 .form-control::placeholder {
   color: #adb5bd;
+}
+
+.password-field {
+  position: relative;
+}
+
+.password-field .form-control {
+  padding-inline-end: 50px;
+}
+
+.password-field .form-control::-ms-reveal {
+  display: none;
+}
+
+.password-toggle {
+  position: absolute;
+  inset-block: 1px;
+  inset-inline-end: 1px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #495057;
+  cursor: pointer;
+}
+
+.password-toggle svg {
+  width: 18px;
+  height: 18px;
+}
+
+.password-toggle:hover,
+.password-toggle:focus-visible {
+  color: var(--color-primary);
+}
+
+.password-toggle:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -3px;
 }
 
 .btn {
@@ -231,12 +285,12 @@ const handleSubmit = async () => {
 }
 
 .btn-primary {
-  background: #0077c8;
+  background: var(--color-primary);
   color: white;
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: #00447c;
+  background: var(--color-primary-dark);
 }
 
 .btn-primary:disabled {

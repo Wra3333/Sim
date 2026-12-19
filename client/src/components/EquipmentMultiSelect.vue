@@ -1,6 +1,6 @@
 <template>
-  <div class="multi-select-wrapper">
-    <EquipmentTagFilter v-if="tagFilter" v-model="selectedTag" :items="equipmentOptions" @change="showDropdown = true" />
+  <div ref="pickerRef" class="multi-select-wrapper" @focusout="onFocusOut" @keydown.esc="onEscape">
+    <EquipmentTagFilter v-if="tagFilter" v-model="selectedTag" :items="equipmentOptions" :remote-tags="remoteTags" @change="onTagChange" />
     <!-- Поле ввода -->
     <div class="input-wrapper">
       <input
@@ -8,8 +8,7 @@
         type="text"
         v-model="searchQuery"
         @input="onInput"
-        @focus="showDropdown = true"
-        @blur="closeDropdown"
+        @focus="openDropdown"
         :placeholder="placeholder"
         autocomplete="off"
       />
@@ -25,9 +24,9 @@
     </div>
 
     <!-- Выпадающий список -->
-    <div v-if="showDropdown && filteredItems.length > 0" class="dropdown">
+    <div v-if="showDropdown && filteredItems.length > 0" class="dropdown" @scroll="onDropdownScroll">
       <div class="dropdown-header">
-        <span class="result-count">Найдено: {{ filteredItems.length }}</span>
+        <span class="result-count">Найдено: {{ remoteTotal ?? filteredItems.length }}</span>
         <button
           v-if="filteredItems.length > 1"
           type="button"
@@ -54,6 +53,7 @@
             @click.stop
           />
           <span class="item-name">{{ item.name }}</span>
+          <span v-if="item.is_archived" class="item-status archive-label">В архиве</span>
           <span class="inv">({{ item.inventory_number }})</span>
           <span v-if="item.group" class="item-group">{{ item.group }}</span>
           <span class="item-status" :class="getStatusClass(item)">
@@ -81,6 +81,7 @@
             @click.stop
           />
           <span class="item-name">{{ item.name }}</span>
+          <span v-if="item.is_archived" class="item-status archive-label">В архиве</span>
           <span class="inv">({{ item.inventory_number }})</span>
           <span v-if="item.group" class="item-group">{{ item.group }}</span>
           <span class="item-status" :class="getStatusClass(item)">
@@ -98,11 +99,16 @@
 
 <script setup>
 import EquipmentTagFilter from './EquipmentTagFilter.vue';
+import { onClickOutside } from '@vueuse/core';
 import { ref, computed, nextTick } from 'vue';
 
 const selectedTag = ref('');
 const props = defineProps({
   tagFilter: Boolean,
+  remote: Boolean,
+  remoteTotal: Number,
+  remoteTags: Array,
+  selectMatchingIds: Function,
   modelValue: {
     type: Array,
     default: () => []
@@ -125,12 +131,12 @@ const props = defineProps({
   }
 });
 
-const emit = defineEmits(['update:modelValue']);
+const emit = defineEmits(['update:modelValue', 'search', 'next-page']);
 
 const inputRef = ref(null);
 const searchQuery = ref('');
 const showDropdown = ref(false);
-let closeTimeout = null;
+const pickerRef = ref(null);
 
 // ============================================
 //  ВЫЧИСЛЯЕМЫЕ СВОЙСТВА
@@ -148,7 +154,7 @@ const availableEquipment = computed(() => {
 const filteredItems = computed(() => {
   const query = searchQuery.value.toLowerCase().trim();
   const list = selectedTag.value ? availableEquipment.value.filter(eq => eq.tags?.includes(selectedTag.value)) : availableEquipment.value;
-  if (!query) return list;
+  if (props.remote || !query) return list;
   return list.filter(eq =>
     (eq.name || '').toLowerCase().includes(query) ||
     (eq.inventory_number || '').toLowerCase().includes(query) ||
@@ -199,19 +205,37 @@ const getStatusText = (eq) => {
   return eq.working_status || 'Неизвестно';
 };
 
+const openDropdown = () => {
+  showDropdown.value = true;
+  if (props.remote) emit('search', searchQuery.value, selectedTag.value);
+};
+const onDropdownScroll = event => {
+  const list = event.currentTarget;
+  if (props.remote && list.scrollHeight - list.clientHeight - list.scrollTop < 80) emit('next-page');
+};
 const onInput = () => {
+  if (props.remote) emit('search', searchQuery.value, selectedTag.value);
   showDropdown.value = true;
 };
 
-const closeDropdown = () => {
-  closeTimeout = setTimeout(() => {
-    showDropdown.value = false;
-  }, 200);
+const closeDropdown = () => { showDropdown.value = false; };
+const onFocusOut = event => {
+  if (!pickerRef.value?.contains(event.relatedTarget)) closeDropdown();
 };
+const onEscape = event => {
+  if (!showDropdown.value) return;
+  event.stopPropagation();
+  closeDropdown();
+};
+const onTagChange = event => {
+  if (props.remote) emit('search', searchQuery.value, selectedTag.value);
+  closeDropdown();
+  event.target.blur();
+};
+onClickOutside(pickerRef, closeDropdown);
 
 // ОСНОВНАЯ ЛОГИКА: любые элементы можно выбирать/снимать
 const toggleSelect = (item) => {
-  clearTimeout(closeTimeout);
 
   const current = [...selectedIds.value];
   const index = current.indexOf(item.id);
@@ -223,13 +247,17 @@ const toggleSelect = (item) => {
   }
 
   emit('update:modelValue', current);
-  showDropdown.value = true;
+  if ((!props.remote || filteredItems.value.length >= props.remoteTotal) && filteredItems.value.every(option => current.includes(option.id))) {
+    closeDropdown();
+    inputRef.value?.blur();
+  }
 };
 
 // Выбрать все из отфильтрованного
-const selectAllFiltered = () => {
+const selectAllFiltered = async () => {
   const current = [...selectedIds.value];
-  const filteredIds = filteredItems.value.map(item => item.id);
+  const filteredIds = props.selectMatchingIds ? await props.selectMatchingIds(searchQuery.value, selectedTag.value) : filteredItems.value.map(item => item.id);
+  if (!filteredIds) return;
 
   for (const id of filteredIds) {
     if (!current.includes(id)) {
@@ -238,7 +266,8 @@ const selectAllFiltered = () => {
   }
 
   emit('update:modelValue', current);
-  showDropdown.value = true;
+  closeDropdown();
+  inputRef.value?.blur();
 };
 
 // ОЧИСТКА ВСЕГО
@@ -295,9 +324,9 @@ defineExpose({
 }
 
 .input-wrapper input:focus {
-  border-color: #80bdff;
+  border-color: var(--color-primary-ring);
   outline: none;
-  box-shadow: 0 0 0 0.2rem rgba(0, 123, 255, 0.25);
+  box-shadow: 0 0 0 0.2rem rgba(var(--color-primary-rgb), 0.25);
 }
 
 .input-wrapper input::placeholder {
@@ -310,7 +339,7 @@ defineExpose({
   right: 10px;
   top: 50%;
   transform: translateY(-50%);
-  background: #0d6efd;
+  background: var(--color-primary);
   color: white;
   font-size: 12px;
   font-weight: 600;
@@ -326,7 +355,7 @@ defineExpose({
 }
 
 .selected-badge:hover {
-  background: #0b5ed7;
+  background: var(--color-primary-dark);
   transform: translateY(-50%) scale(1.05);
 }
 
@@ -343,7 +372,10 @@ defineExpose({
   background: white;
   border: 1px solid #ced4da;
   border-radius: 4px;
-  max-height: 300px;
+  max-height: min(240px, 40dvh);
+  width: 100%;
+  border-radius: 8px;
+  overscroll-behavior: contain;
   overflow-y: auto;
   z-index: 9999;
   margin-top: 4px;
@@ -351,6 +383,7 @@ defineExpose({
 }
 
 .dropdown-header {
+  position: sticky; top: 0; z-index: 1;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -369,7 +402,7 @@ defineExpose({
 
 .select-all-btn {
   font-size: 12px;
-  color: #0d6efd;
+  color: var(--color-primary);
   background: none;
   border: none;
   cursor: pointer;
@@ -402,6 +435,7 @@ defineExpose({
 }
 
 .dropdown-item {
+  white-space: normal; flex-wrap: wrap; overflow-wrap: anywhere;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -420,7 +454,7 @@ defineExpose({
 }
 
 .dropdown-item.selected {
-  background: #f0f7ff;
+  background: var(--color-primary-bg);
 }
 
 .dropdown-item.selected:hover {
@@ -443,7 +477,7 @@ defineExpose({
 }
 
 .dropdown-item.broken.selected {
-  background: #f0f7ff;
+  background: var(--color-primary-bg);
 }
 
 .dropdown-item input[type="checkbox"] {
@@ -451,7 +485,7 @@ defineExpose({
   width: 16px;
   height: 16px;
   flex-shrink: 0;
-  accent-color: #0d6efd;
+  accent-color: var(--color-primary);
   pointer-events: none;
 }
 
@@ -482,7 +516,7 @@ defineExpose({
 }
 
 .check-mark {
-  color: #0d6efd;
+  color: var(--color-primary);
   font-weight: 700;
   font-size: 14px;
   margin-left: 4px;
@@ -546,4 +580,5 @@ defineExpose({
 .dropdown::-webkit-scrollbar-thumb:hover {
   background: #adb5bd;
 }
+.item-status.archive-label { background: #eeeef2; color: #485366; white-space: nowrap; }
 </style>

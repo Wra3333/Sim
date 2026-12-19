@@ -87,6 +87,9 @@ const confirm = () => {
   border-radius: 12px;
   width: 360px;
   height: auto;
+  max-height: 90dvh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
   max-width: 90vw;
   padding: 20px 24px 16px;
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
@@ -190,12 +193,12 @@ const confirm = () => {
 }
 
 .btn-primary {
-  background: #0d6efd;
+  background: var(--color-primary);
   color: white;
 }
 
 .btn-primary:hover {
-  background: #0b5ed7;
+  background: var(--color-primary-dark);
 }
 
 .btn-success {

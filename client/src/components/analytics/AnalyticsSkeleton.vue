@@ -1,12 +1,14 @@
 <template>
   <div class="analytics-skeleton">
     <!-- СТАТИСТИКА -->
-    <div class="stats-grid" :class="{ 'is-mobile': isMobile }">
-      <div v-for="i in 4" :key="`stat-${i}`" class="stat-card skeleton-card">
+    <div class="stats-grid">
+      <div v-for="i in 3" :key="`stat-${i}`" class="stat-card skeleton-card">
         <div class="skeleton skeleton-icon"></div>
         <div class="stat-info">
           <div class="skeleton skeleton-line w-60"></div>
-          <div class="skeleton skeleton-line w-40 skeleton-mt"></div>
+          <div class="skeleton skeleton-value"></div>
+          <div v-if="i === 1" class="skeleton skeleton-progress"></div>
+          <div class="skeleton skeleton-line w-60"></div>
         </div>
       </div>
     </div>
@@ -35,26 +37,6 @@
   </div>
 </template>
 
-<script setup>
-import { ref, onMounted, onBeforeUnmount } from 'vue';
-
-const isMobile = ref(false);
-let mediaQuery = null;
-const updateIsMobile = (e) => { isMobile.value = e.matches; };
-
-onMounted(() => {
-  if (typeof window !== 'undefined' && window.matchMedia) {
-    mediaQuery = window.matchMedia('(max-width: 1275px)');
-    isMobile.value = mediaQuery.matches;
-    mediaQuery.addEventListener('change', updateIsMobile);
-  }
-});
-
-onBeforeUnmount(() => {
-  if (mediaQuery) mediaQuery.removeEventListener('change', updateIsMobile);
-});
-</script>
-
 <style scoped>
 .analytics-skeleton {
   display: flex; flex-direction: column; gap: 0;
@@ -73,14 +55,16 @@ onBeforeUnmount(() => {
 
 .stats-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
   margin-bottom: 24px;
 }
 
 .stat-card {
   background: white; padding: 16px 20px; border-radius: 12px;
-  display: flex; align-items: center; gap: 14px;
+  display: flex; align-items: flex-start; gap: 14px;
+  min-height: 132px;
+  border: 1px solid var(--color-border);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
 }
 
@@ -90,7 +74,9 @@ onBeforeUnmount(() => {
   width: 32px; height: 32px; border-radius: 8px; flex-shrink: 0;
 }
 
-.stat-info { display: flex; flex-direction: column; gap: 6px; flex: 1; }
+.stat-info { display: flex; flex-direction: column; gap: 10px; flex: 1; min-width: 0; }
+.skeleton-value { height: 22px; width: 40%; }
+.skeleton-progress { height: 4px; width: 100%; }
 
 .equipment-accordion {
   display: flex; flex-direction: column; gap: 8px;
@@ -136,13 +122,8 @@ onBeforeUnmount(() => {
 .w-60 { width: 60%; }
 
 /* АДАПТИВ */
-@media (max-width: 1600px) {
-  .stats-grid { grid-template-columns: repeat(2, 1fr); }
-}
-
 @media (max-width: 1275px) {
   .stats-grid {
-    grid-template-columns: 1fr 1fr;
     gap: 10px;
     margin-bottom: 16px;
   }
@@ -174,9 +155,12 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 480px) {
-  .stats-grid { grid-template-columns: 1fr; }
   .stat-card { padding: 10px 12px; }
   .equipment-header { padding: 12px 14px; }
   .skeleton-pill { width: 70px; }
+}
+@media (max-width: 600px) {
+  .stats-grid { grid-template-columns: 1fr; }
+  .stat-card { min-height: 105px; }
 }
 </style>

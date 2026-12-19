@@ -1,3 +1,5 @@
+const dashboardData = require('./dashboard-data');
+const equipmentAnalytics = require('./equipment-analytics');
 const { WorkTime, Equipment, Lesson } = require('../models');
 const { Op } = require('sequelize');
 const AuthorizeMixin = require('../mixins/authorize.mixin');
@@ -21,6 +23,62 @@ module.exports = {
   },
 
   actions: {
+    exportReport: {
+      roles: ALL_ROLES,
+      params: {
+        kind: { type: 'enum', values: ['lessons','templates','repairs','analytics'] },
+        format: { type: 'enum', values: ['docx','xlsx'] },
+        filters: { type: 'object' },
+        id: { type: 'number', integer: true, min: 1, optional: true }
+      },
+      handler: ctx => require('./export-report')(ctx)
+    },
+    dashboard: {
+      roles: ALL_ROLES,
+      params: {
+        day: { type: 'string', pattern: /^\d{4}-\d{2}-\d{2}$/, required: true },
+        time: { type: 'string', pattern: /^\d{2}:\d{2}:\d{2}$/, required: true }
+      },
+      async handler(ctx) {
+        const result = await dashboardData(ctx.params);
+        if (ctx.meta.user.role === 'admin') {
+          const { User, Log } = require('../models');
+          const [users, logs] = await Promise.all([User.count(), Log.count()]);
+          Object.assign(result.stats, { users, logs });
+        }
+        return result;
+      }
+    },
+
+    analytics: {
+      roles: ALL_ROLES,
+      params: {
+        page: { type: 'number', integer: true, min: 1, max: 10000000, optional: true },
+        limit: { type: 'number', integer: true, min: 1, max: 100, optional: true },
+        equipmentId: { type: 'number', integer: true, min: 1, optional: true },
+        summary: { type: 'boolean', optional: true },
+        metricSort: { type: 'enum', values: ['name', 'inventory', 'status', 'hours', 'personHours', 'people', 'lessonCount'], optional: true },
+        metricDirection: { type: 'enum', values: ['asc', 'desc'], optional: true },
+        equipmentIds: { type: 'array', items: { type: 'number', integer: true, min: 1 }, optional: true },
+        sortDirection: { type: 'enum', values: ['asc', 'desc'], optional: true },
+        dateFrom: { type: 'date', convert: true, optional: true },
+        dateTo: { type: 'date', convert: true, optional: true },
+        group: { type: 'string', optional: true },
+        participantType: { type: 'string', optional: true },
+        faculty: { type: 'string', optional: true },
+        specialty: { type: 'string', optional: true },
+        course: { type: 'number', integer: true, optional: true, convert: true },
+        teacher: { type: 'string', optional: true }
+      },
+      handler(ctx) {
+        const params = { ...ctx.params };
+        for (const field of ['dateFrom', 'dateTo']) {
+          if (params[field]) params[field] = params[field].toISOString().slice(0, 10);
+        }
+        return equipmentAnalytics(params);
+      }
+    },
+
     // ============================================
     // CREATE — все роли
     // ============================================

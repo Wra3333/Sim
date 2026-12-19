@@ -1,5 +1,5 @@
 <template>
-  <div class="repair-mobile-card" @click="$emit('row-click', repair)">
+  <div class="repair-mobile-card" v-swipe="canEdit && {left:authStore.hasRole('admin','technician') && (repair.is_resolved ? ['Кто устранил', () => $emit('edit-resolved-by',repair)] : ['Устранить', () => $emit('resolve',repair)]), right:!repair.is_resolved && ['Изменить', () => $emit('edit',repair)]}" @click="canEdit && $emit('row-click', repair)">
     <div class="card-header">
       <span class="equipment-name">{{ repair.equipment?.name || 'Оборудование' }}</span>
       <span class="status-badge" :class="repair.is_resolved ? 'status-resolved' : 'status-new'">
@@ -22,25 +22,25 @@
 
     <div class="description">{{ repair.description || '—' }}</div>
 
-    <div class="card-actions" @click.stop>
+    <div v-if="canEdit" class="card-actions" @click.stop>
       <button
-        v-if="!repair.is_resolved"
+        v-if="!repair.is_resolved && authStore.hasRole('admin','technician')"
         class="btn btn-success btn-sm"
         @click="$emit('resolve', repair)"
       >
         <IconCheck class="btn-icon" /> Устранить
       </button>
       <button
-        v-else
+        v-else-if="repair.is_resolved && authStore.hasRole('admin','technician')"
         class="btn btn-outline-secondary btn-sm"
         @click="$emit('edit-resolved-by', repair)"
       >
         <IconEdit class="btn-icon" /> Кто устранил
       </button>
-      <button v-if="!repair.is_resolved" class="btn btn-outline-secondary btn-sm" @click="$emit('edit', repair)">
+      <button v-if="!repair.is_resolved" class="btn btn-outline-secondary btn-sm" @click="canEdit && $emit('edit', repair)">
         <IconEdit class="btn-icon" />
       </button>
-      <button class="btn btn-outline-danger btn-sm" @click="$emit('delete', repair.id)">
+      <button v-if="authStore.hasRole('admin','technician')" class="btn btn-outline-danger btn-sm" @click="$emit('delete', repair.id)">
         <IconTrash class="btn-icon" />
       </button>
     </div>
@@ -48,6 +48,10 @@
 </template>
 
 <script setup>
+import { vSwipe } from '../../composables/swipe'
+import { useAuthStore } from '../../stores/auth.store';
+const authStore = useAuthStore();
+const canEdit = authStore.hasRole('admin','methodist','technician');
 import { IconCheck, IconEdit, IconTrash } from '../icons';
 defineProps({ repair: { type: Object, required: true } });
 defineEmits(['row-click', 'resolve', 'edit-resolved-by', 'edit', 'delete']);
@@ -97,4 +101,6 @@ const formatDate = (d) => {
   padding-top: 10px; border-top: 1px solid #f1f3f5; flex-wrap: wrap;
 }
 .card-actions .btn { height: 34px; padding: 4px 10px; }
+.card-actions .btn {min-width:40px;min-height:40px}
+.card-row .value {overflow-wrap:anywhere;min-width:0}
 </style>

@@ -154,6 +154,7 @@ class CustomValidator extends BaseValidator {
       case 'string': return typeof value === 'string';
       case 'number': return this.isNumeric(value);
       case 'boolean': return typeof value === 'boolean';
+      case 'date': return value instanceof Date && Number.isFinite(value.getTime());
       case 'array': return Array.isArray(value);
       case 'object': return typeof value === 'object' && !Array.isArray(value) && value !== null;
       case 'enum': return true;
@@ -218,7 +219,16 @@ class CustomValidator extends BaseValidator {
 
       // Валидируем каждое поле
       for (const [key, rule] of Object.entries(schema)) {
-        const value = normalizedParams[key];
+        let value = normalizedParams[key];
+        if (rule.convert === true) {
+          if (rule.type === 'boolean') {
+            if (['true', '1', 'on', 1].includes(value)) value = true;
+            else if (['false', '0', 'off', 0].includes(value)) value = false;
+          } else if (rule.type === 'date' && typeof value === 'string' && value.trim()) {
+            value = new Date(value);
+          }
+          normalizedParams[key] = value;
+        }
         const label = getLabel(key);
 
         // ----- ПРОВЕРКА ОБЯЗАТЕЛЬНОСТИ -----
@@ -242,6 +252,7 @@ class CustomValidator extends BaseValidator {
             string: 'текст',
             number: 'число',
             boolean: 'логическое значение',
+            date: 'дата',
             array: 'массив',
             object: 'объект',
             enum: 'допустимое значение'

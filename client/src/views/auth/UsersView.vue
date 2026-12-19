@@ -74,7 +74,7 @@
           type="text"
           class="form-control"
           placeholder="Email или имя"
-          @keyup.enter="applyFilters"
+
         />
       </div>
 
@@ -83,10 +83,7 @@
           <IconReset class="btn-icon" />
           Сбросить
         </button>
-        <button class="btn btn-primary" @click="applyFilters">
-          <IconSearch class="btn-icon" />
-          Применить
-        </button>
+
       </div>
     </div>
 
@@ -201,26 +198,11 @@
     </template>
 
     <!-- ПАГИНАЦИЯ -->
-    <button v-if="totalPages > 1" class="btn btn-outline-primary btn-sm my-2" @click="showAll = !showAll; applyFilters()">{{ showAll ? 'Свернуть' : 'Показать все (' + total + ')' }}</button>
-    <div v-if="totalPages > 1 && !showAll" class="pagination">
-      <button
-        class="page-btn"
-        :disabled="page <= 1"
-        @click="goToPage(page - 1)"
-      >
-        ← Назад
-      </button>
-      <span class="page-info">
-        Страница {{ page }} из {{ totalPages }}
-      </span>
-      <button
-        class="page-btn"
-        :disabled="page >= totalPages"
-        @click="goToPage(page + 1)"
-      >
-        Вперёд →
-      </button>
-    </div>
+    <button v-if="showPagination" class="btn btn-outline-primary btn-sm my-2" @click="toggleShowAll">{{ showAll ? 'По страницам' : 'Показать все (' + total + ')' }}</button>
+    <PageLoadError v-if="failed" :partial="users.length > 0" @retry="retry" />
+    <div v-else-if="hasMore && !loading && !loadingMore" ref="sentinel" style="height:1px"></div>
+    <span v-if="loadingMore" role="status">Загрузка…</span>
+    <Pagination v-if="showPagination && !showAll" v-model:current-page="page" :total-pages="totalPages" :loading="loading" />
 
     <!-- OFF-CANVAS ФИЛЬТРЫ -->
     <transition name="drawer-fade">
@@ -264,7 +246,7 @@
                   type="text"
                   class="form-control"
                   placeholder="Email или имя"
-                  @keyup.enter="applyFiltersAndClose"
+
                 />
               </div>
             </div>
@@ -274,10 +256,7 @@
                 <IconReset class="btn-icon" />
                 Сбросить
               </button>
-              <button class="btn btn-primary" @click="applyFiltersAndClose">
-                <IconSearch class="btn-icon" />
-                Применить
-              </button>
+
             </div>
           </div>
         </transition>
@@ -286,8 +265,8 @@
 
     <!-- МОДАЛКИ — без изменений -->
     <Teleport to="body">
-      <div v-if="modalOpen" class="modal-overlay" @click.self="closeModal">
-        <div class="modal-content">
+      <div v-if="modalOpen" class="modal-overlay user-drawer-overlay" @click.self="closeModal">
+        <div class="modal-content user-drawer" role="dialog" aria-modal="true" aria-label="Пользователь">
           <div class="modal-header">
             <h3>{{ modalMode === 'create' ? 'Создать пользователя' : 'Редактировать пользователя' }}</h3>
             <button class="btn-close" @click="closeModal">×</button>
@@ -400,13 +379,17 @@
 
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
+import { useServerPages, cleanPageFilters } from '../../composables/useServerPages';
+import PageLoadError from '../../components/PageLoadError.vue';
+import Pagination from '../../components/Pagination.vue';
+import { watchDebounced } from '@vueuse/core';
 import { useAuthStore } from '../../stores/auth.store';
 import { useToastStore } from '../../stores/toastStore';
 import { authApi } from '../../api';
 import { useFormatters } from '../../composables/useFormatters';
 import UserMobileCard from '../../components/users/UserMobileCard.vue';
 import {
-  IconUser, IconPlus, IconRefresh, IconReset, IconSearch,
+  IconUser, IconPlus, IconRefresh, IconReset,
   IconEdit, IconLock, IconTrash, IconCheck, IconClose,
   IconLoading, IconFilter
 } from '../../components/icons';
@@ -418,12 +401,7 @@ const { formatDate, formatTime } = useFormatters();
 // ============================================
 //  СОСТОЯНИЕ
 // ============================================
-const users = ref([]);
-const total = ref(0);
 const page = ref(1);
-const showAll = ref(false);
-const pageSize = 20;
-const loading = ref(false);
 
 const currentUserId = computed(() => authStore.user?.id || null);
 
@@ -517,59 +495,22 @@ const deleteSaving = ref(false);
 // ============================================
 //  ПАГИНАЦИЯ
 // ============================================
-const totalPages = computed(() => Math.ceil(total.value / pageSize) || 1);
-
-// ============================================
-//  ЗАГРУЗКА
-// ============================================
-let userRequest = 0;
-const loadUsers = async () => {
-  const request = ++userRequest;
-  loading.value = true;
-  try {
-    const params = { page: page.value, limit: pageSize };
-    if (showAll.value) params.scope = 'all';
-
-    if (filters.value.role) params.role = filters.value.role;
-    if (filters.value.is_active !== '' && filters.value.is_active !== null) {
-      params.is_active = filters.value.is_active;
-    }
-    if (filters.value.search) params.search = filters.value.search;
-
-    const response = await authApi.getUsers(params);
-    if (request !== userRequest) return;
-    users.value = response.data.users || [];
-    total.value = response.data.total || 0;
-  } catch (error) {
-    console.error('Ошибка загрузки пользователей:', error);
-    toast.error(error.response?.data?.message || 'Ошибка загрузки пользователей');
-  } finally {
-    if (request === userRequest) loading.value = false;
+const query = ref(cleanPageFilters(filters.value));
+const { items: users, total, loading, loadingMore, failed, sentinel, hasMore, showAll, totalPages, showPagination, toggleShowAll, load, retry } = useServerPages({
+  page, pageSize: 20, filters: query,
+  async request(params) {
+    const { data } = await authApi.getUsers(params);
+    return { items: data.users, total: data.total };
   }
-};
-
-const applyFilters = () => {
-  page.value = 1;
-  loadUsers();
-};
-
-const applyFiltersAndClose = () => {
-  applyFilters();
-  mobileFiltersOpen.value = false;
-};
+});
+const loadUsers = () => load();
 
 const resetFilters = () => {
   filters.value = { role: '', is_active: '', search: '' };
-  page.value = 1;
-  loadUsers();
   mobileFiltersOpen.value = false;
 };
 
-const goToPage = (newPage) => {
-  if (newPage < 1 || newPage > totalPages.value) return;
-  page.value = newPage;
-  loadUsers();
-};
+
 
 // ============================================
 //  СОЗДАНИЕ / РЕДАКТИРОВАНИЕ
@@ -602,7 +543,7 @@ const openEdit = (user) => {
   modalOpen.value = true;
 };
 
-const closeModal = () => {
+const closeModal = (saved = false) => {
   modalOpen.value = false;
   modalError.value = '';
 };
@@ -646,7 +587,7 @@ const saveUser = async () => {
       toast.success('Пользователь обновлён');
     }
 
-    closeModal();
+    closeModal(true);
     await loadUsers();
   } catch (error) {
     modalError.value = error.response?.data?.message || 'Ошибка сохранения';
@@ -758,6 +699,7 @@ const getRoleLabel = (role) => {
 // ============================================
 //  LIFECYCLE
 // ============================================
+watchDebounced(filters, () => { query.value = cleanPageFilters(filters.value); }, { deep: true, debounce: 200, maxWait: 500 });
 onMounted(loadUsers);
 </script>
 
@@ -795,7 +737,7 @@ onMounted(loadUsers);
   min-width: 0;
 }
 .toolbar-left h2 .title-icon {
-  width: 24px; height: 24px; stroke: #212529; flex-shrink: 0;
+  width: 24px; height: 24px; stroke: currentColor; flex-shrink: 0;
 }
 .toolbar-left h2 .title-text {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -804,7 +746,7 @@ onMounted(loadUsers);
 .toolbar-left .count {
   font-size: 13px; color: #888; white-space: nowrap;
 }
-.toolbar-left .count-blue { color: #0d6efd; }
+.toolbar-left .count-blue { color: var(--color-primary); }
 
 .toolbar-right {
   display: flex;
@@ -824,9 +766,9 @@ onMounted(loadUsers);
 }
 
 .btn-active {
-  background: #e7f1ff !important;
-  color: #0d6efd !important;
-  border-color: #0d6efd !important;
+  background: var(--color-primary-light) !important;
+  color: var(--color-primary) !important;
+  border-color: var(--color-primary) !important;
 }
 
 /* ============================================
@@ -855,8 +797,8 @@ onMounted(loadUsers);
   font-size: 14px; background: white; width: 100%;
 }
 .filter-group .form-control:focus {
-  border-color: #80bdff; outline: 0;
-  box-shadow: 0 0 0 0.2rem rgba(0, 123, 255, 0.25);
+  border-color: var(--color-primary-ring); outline: 0;
+  box-shadow: 0 0 0 0.2rem rgba(var(--color-primary-rgb), 0.25);
 }
 
 .filter-group.actions {
@@ -880,8 +822,8 @@ onMounted(loadUsers);
   white-space: nowrap;
 }
 .btn .btn-icon { width: 16px; height: 16px; stroke: currentColor; }
-.btn-primary { background: #0d6efd; color: white; border-color: #0d6efd; }
-.btn-primary:hover:not(:disabled) { background: #0b5ed7; border-color: #0a58ca; }
+.btn-primary { background: var(--color-primary); color: white; border-color: var(--color-primary); }
+.btn-primary:hover:not(:disabled) { background: var(--color-primary-dark); border-color: var(--color-primary-dark); }
 .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
 
 .btn-outline-secondary {
@@ -962,8 +904,8 @@ onMounted(loadUsers);
 }
 .self-badge {
   font-size: 10px;
-  background: #cfe2ff;
-  color: #084298;
+  background: var(--color-primary-light);
+  color: var(--color-primary-dark);
   padding: 2px 8px;
   border-radius: 10px;
   text-transform: uppercase;
@@ -988,7 +930,7 @@ onMounted(loadUsers);
   white-space: nowrap;
 }
 .badge-admin { background: #f8d7da; color: #721c24; }
-.badge-methodist { background: #cfe2ff; color: #084298; }
+.badge-methodist { background: var(--color-methodist-bg); color: var(--color-methodist); }
 .badge-lab_assistant { background: #d1e7dd; color: #0f5132; }
 .badge-technician { background: #fff3cd; color: #664d03; }
 .badge-success { background: #d1e7dd; color: #0f5132; }
@@ -1121,8 +1063,8 @@ onMounted(loadUsers);
   font-size: 14px; transition: border-color 0.15s, box-shadow 0.15s;
 }
 .form-group .form-control:focus {
-  border-color: #80bdff; outline: 0;
-  box-shadow: 0 0 0 0.2rem rgba(0, 123, 255, 0.25);
+  border-color: var(--color-primary-ring); outline: 0;
+  box-shadow: 0 0 0 0.2rem rgba(var(--color-primary-rgb), 0.25);
 }
 
 .checkbox-label {
@@ -1306,4 +1248,9 @@ onMounted(loadUsers);
   .page-btn { padding: 6px 12px; font-size: 13px; }
   .page-info { font-size: 12px; }
 }
+
+.user-drawer-overlay { display: flex; justify-content: flex-end; align-items: stretch; padding: 0; }
+.user-drawer-overlay .user-drawer { width: min(680px, 100vw); max-width: none; height: 100dvh; max-height: none; border-radius: 0; }
+.user-drawer .modal-header, .user-drawer .modal-footer { flex: 0 0 auto; }
+.user-drawer .modal-body { min-height: 0; overflow-y: auto; flex: 1; }
 </style>

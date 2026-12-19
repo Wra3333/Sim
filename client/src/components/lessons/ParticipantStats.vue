@@ -341,7 +341,7 @@ defineExpose({ loadStats });
   display: inline-block;
 }
 
-.type-dot.type-student { background: #0d6efd; }
+.type-dot.type-student { background: var(--color-primary); }
 .type-dot.type-intern { background: #198754; }
 .type-dot.type-resident { background: #ffc107; }
 .type-dot.type-doctor { background: #dc3545; }
@@ -399,7 +399,7 @@ defineExpose({ loadStats });
   transition: width 0.3s ease;
 }
 
-.bar-fill.type-student { background: #0d6efd; }
+.bar-fill.type-student { background: var(--color-primary); }
 .bar-fill.type-intern { background: #198754; }
 .bar-fill.type-resident { background: #ffc107; }
 .bar-fill.type-doctor { background: #dc3545; }

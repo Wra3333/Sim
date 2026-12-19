@@ -246,9 +246,8 @@ module.exports = {
     list: {
       roles: ['admin'],
       params: {
-        scope: { type: 'enum', values: ['all'], optional: true },
         role: { type: 'enum', values: VALID_ROLES, optional: true },
-        is_active: { type: 'boolean', optional: true },
+        is_active: { type: 'boolean', optional: true, convert: true },
         search: { type: 'string', optional: true, max: 100 },
         page: { type: 'number', integer: true, min: 1, default: 1, optional: true, convert: true },
         limit: { type: 'number', integer: true, min: 1, max: 100, default: 20, optional: true, convert: true }
@@ -271,8 +270,8 @@ module.exports = {
         const { count, rows } = await User.findAndCountAll({
           where,
           attributes: ['id', 'email', 'name', 'role', 'is_active', 'last_login', 'created_at', 'updated_at'],
-          order: [['created_at', 'DESC']],
-          ...(ctx.params.scope === 'all' ? {} : { limit, offset })
+          order: [['created_at', 'DESC'], ['id', 'DESC']],
+          limit, offset
         });
 
         return {

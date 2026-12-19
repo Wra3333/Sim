@@ -219,7 +219,7 @@ const pluralize = (n, one, few, many) => {
 .sync-header-icon {
   width: 20px;
   height: 20px;
-  stroke: #0d6efd;
+  stroke: var(--color-primary);
 }
 
 .sync-btn-close {
@@ -281,7 +281,7 @@ const pluralize = (n, one, few, many) => {
 .sync-btn-link {
   background: none;
   border: none;
-  color: #0d6efd;
+  color: var(--color-primary);
   font-size: 13px;
   cursor: pointer;
   padding: 2px 6px;
@@ -290,7 +290,7 @@ const pluralize = (n, one, few, many) => {
 }
 
 .sync-btn-link:hover {
-  background: #e7f1ff;
+  background: var(--color-primary-light);
 }
 
 .sync-divider {
@@ -303,7 +303,7 @@ const pluralize = (n, one, few, many) => {
 }
 
 .sync-selected-count strong {
-  color: #0d6efd;
+  color: var(--color-primary);
 }
 
 .sync-lessons-list {
@@ -347,15 +347,15 @@ const pluralize = (n, one, few, many) => {
 }
 
 .sync-lesson-item.is-selected {
-  background: #f0f7ff;
-  border-color: #0d6efd;
+  background: var(--color-primary-bg);
+  border-color: var(--color-primary);
 }
 
 .sync-lesson-item input[type="checkbox"] {
   width: 16px;
   height: 16px;
   margin-top: 2px;
-  accent-color: #0d6efd;
+  accent-color: var(--color-primary);
   cursor: pointer;
   flex-shrink: 0;
 }
@@ -376,7 +376,7 @@ const pluralize = (n, one, few, many) => {
 }
 
 .sync-lesson-title strong {
-  color: #0d6efd;
+  color: var(--color-primary);
   margin-right: 4px;
 }
 
@@ -461,12 +461,12 @@ const pluralize = (n, one, few, many) => {
 }
 
 .sync-btn-primary {
-  background: #0d6efd;
+  background: var(--color-primary);
   color: white;
 }
 
 .sync-btn-primary:hover:not(:disabled) {
-  background: #0b5ed7;
+  background: var(--color-primary-dark);
 }
 
 .sync-btn:disabled {

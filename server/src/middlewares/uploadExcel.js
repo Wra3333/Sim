@@ -25,7 +25,7 @@ const storage = multer.diskStorage({
 const excelUpload = multer({
   storage: storage,
   defParamCharset: 'utf8',
-  limits: { fileSize: 10 * 1024 * 1024 },
+  limits: { fileSize: 160 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
     const allowedTypes = [
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

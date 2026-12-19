@@ -1,9 +1,11 @@
 const { uploadRoles } = require('../middlewares/authorize-upload');
 const { captureChanges } = require('../middlewares/logger.middleware');
 const { Equipment, Repair, WorkTime, Lesson, Template, AdditionalFile } = require('../models');
-const { Op } = require('sequelize');
+const { Op, fn, col, literal } = require('sequelize');
 const path = require('path');
 const fs = require('fs');
+const photoExcel = require('./gallery-excel');
+const gallery = require('./gallery');
 const ExcelJS = require('exceljs');
 const AuthorizeMixin = require('../mixins/authorize.mixin');
 
@@ -20,6 +22,77 @@ const {
 
 const VALID_WORKING_STATUSES = ['Исправен', 'Частично неисправен', 'В ремонте', 'Требует ремонта'];
 const VALID_WRITE_OFF_STATUSES = ['На балансе', 'Списан', 'На списание'];
+
+const equipmentSortFields = ['name', 'tags', 'working_status', 'write_off_status', 'year_of_release'];
+function equipmentOrder({ sortField, sortDirection } = {}) {
+  const order = [['id', 'ASC']];
+  if (equipmentSortFields.includes(sortField)) {
+    const field = sortField === 'tags' ? literal("lower(array_to_string(tags, ', '))")
+      : sortField === 'name' ? fn('lower', col('name')) : sortField;
+    order.unshift([field, sortDirection === 'desc' ? 'DESC NULLS LAST' : 'ASC NULLS LAST']);
+  }
+  return order;
+}
+const equipmentFilterParams = {
+  sortField: { type: 'enum', values: equipmentSortFields, optional: true },
+  sortDirection: { type: 'enum', values: ['asc', 'desc'], optional: true },
+  archived: { type: 'boolean', optional: true },
+  ids: { type: 'array', items: { type: 'number', integer: true, positive: true }, optional: true },
+  purchase_basis: { type: 'string', optional: true },
+  working_status: { type: 'enum', values: VALID_WORKING_STATUSES, optional: true },
+  write_off_status: { type: 'enum', values: VALID_WRITE_OFF_STATUSES, optional: true },
+  search: { type: 'string', optional: true, max: 100 },
+  tags: { type: 'array', items: 'string', optional: true },
+  min_price: { type: 'number', optional: true, convert: true },
+  max_price: { type: 'number', optional: true, convert: true },
+  country: { type: 'string', optional: true },
+  manufacturer: { type: 'string', optional: true },
+  realism_class: { type: 'string', optional: true },
+  year_from: { type: 'number', optional: true, integer: true },
+  year_to: { type: 'number', optional: true, integer: true }
+};
+
+function equipmentWhere(params) {
+  const where = {};
+
+  if (params.working_status) where.working_status = params.working_status;
+  if (params.write_off_status) where.write_off_status = params.write_off_status;
+
+  if (params.search) {
+    where[Op.or] = [
+      { inventory_number: { [Op.iLike]: `%${params.search}%` } },
+      { inventory_name: { [Op.iLike]: `%${params.search}%` } },
+      { name: { [Op.iLike]: `%${params.search}%` } },
+      { manufacturer: { [Op.iLike]: `%${params.search}%` } },
+      { original_name: { [Op.iLike]: `%${params.search}%` } },
+      { country: { [Op.iLike]: `%${params.search}%` } },
+      { realism_class: { [Op.iLike]: `%${params.search}%` } }
+    ];
+  }
+
+  if (params.tags && params.tags.length > 0) {
+    where.tags = { [Op.overlap]: params.tags };
+  }
+
+  if (params.min_price !== undefined && params.min_price !== null) {
+    where.price = { [Op.gte]: params.min_price };
+  }
+  if (params.max_price !== undefined && params.max_price !== null) {
+    where.price = { ...where.price, [Op.lte]: params.max_price };
+  }
+
+  if (params.country) where.country = { [Op.iLike]: `%${params.country}%` };
+  if (params.manufacturer) where.manufacturer = { [Op.iLike]: `%${params.manufacturer}%` };
+  if (params.realism_class) where.realism_class = { [Op.iLike]: `%${params.realism_class}%` };
+
+  if (params.year_from != null) where.year_of_release = { [Op.gte]: params.year_from };
+  if (params.year_to != null) where.year_of_release = { ...where.year_of_release, [Op.lte]: params.year_to };
+
+  if (params.archived !== undefined) where.is_archived = params.archived;
+  if (params.ids?.length) where.id = { [Op.in]: params.ids };
+  if (params.purchase_basis) where.purchase_basis = { [Op.iLike]: `%${params.purchase_basis}%` };
+  return where;
+}
 
 const normalizePhoto = (value) => {
   if (value === '' || value === null || value === undefined) return '';
@@ -108,7 +181,7 @@ module.exports = {
 
         const data = {
           ...ctx.params,
-          photo: normalizePhoto(ctx.params.photo),
+          photo: normalizePhoto(ctx.params.photo), extra_photos: [],
           created_by: ctx.meta.user?.id,
           updated_by: ctx.meta.user?.id,
           tags: ctx.params.tags || [],
@@ -131,57 +204,45 @@ module.exports = {
     // ============================================
     // LIST — все роли
     // ============================================
-    list: {
+    query: {
       roles: ['admin', 'methodist', 'lab_assistant', 'technician'],
       params: {
-        working_status: { type: 'enum', values: VALID_WORKING_STATUSES, optional: true },
-        write_off_status: { type: 'enum', values: VALID_WRITE_OFF_STATUSES, optional: true },
-        search: { type: 'string', optional: true, max: 100 },
-        tags: { type: 'array', items: 'string', optional: true },
-        min_price: { type: 'number', optional: true, convert: true },
-        max_price: { type: 'number', optional: true, convert: true },
-        country: { type: 'string', optional: true },
-        manufacturer: { type: 'string', optional: true },
-        realism_class: { type: 'string', optional: true },
-        year_from: { type: 'number', optional: true, integer: true },
-        year_to: { type: 'number', optional: true, integer: true }
+        page: { type: 'number', integer: true, positive: true, max: 10000000, optional: true, convert: true },
+        limit: { type: 'number', integer: true, positive: true, max: 100, optional: true, convert: true },
+        ...equipmentFilterParams,
+        projection: { type: 'enum', values: ['options', 'ids'], optional: true },
       },
       handler: async ctx => {
-        const where = {};
+        const where = equipmentWhere(ctx.params);
+        const limit = ctx.params.limit || 24;
+        const offset = ((ctx.params.page || 1) - 1) * limit;
+        const attributes = ctx.params.projection === 'options'
+          ? ['id', 'name', 'inventory_number', 'working_status', 'write_off_status', 'tags', 'is_archived']
+          : ctx.params.projection === 'ids' ? ['id'] : undefined;
+        const [result, archivedCount, activeCount] = await Promise.all([
+          Equipment.findAndCountAll({ where, attributes, order: equipmentOrder(ctx.params), limit, offset }),
+          Equipment.count({ where: { is_archived: true } }),
+          Equipment.count({ where: { is_archived: false } })
+        ]);
+        return { items: result.rows, total: result.count, archivedCount, activeCount };
+      }
+    },
 
-        if (ctx.params.working_status) where.working_status = ctx.params.working_status;
-        if (ctx.params.write_off_status) where.write_off_status = ctx.params.write_off_status;
-
-        if (ctx.params.search) {
+    list: {
+      roles: ['admin', 'methodist', 'lab_assistant', 'technician'],
+      params: { ...equipmentFilterParams, problemOnly: { type: 'boolean', optional: true, convert: true }, catalog: { type: 'boolean', optional: true, convert: true } },
+      handler: async ctx => {
+        const where = equipmentWhere(ctx.params);
+        if (ctx.params.problemOnly) {
           where[Op.or] = [
-            { inventory_number: { [Op.like]: `%${ctx.params.search}%` } },
-            { inventory_name: { [Op.like]: `%${ctx.params.search}%` } },
-            { name: { [Op.like]: `%${ctx.params.search}%` } },
-            { manufacturer: { [Op.like]: `%${ctx.params.search}%` } },
-            { original_name: { [Op.like]: `%${ctx.params.search}%` } },
-            { country: { [Op.like]: `%${ctx.params.search}%` } },
-            { realism_class: { [Op.like]: `%${ctx.params.search}%` } }
+            { working_status: { [Op.in]: ['В ремонте', 'Требует ремонта', 'Списан'] } },
+            { write_off_status: { [Op.in]: ['На списание', 'Списан'] } }
           ];
         }
-
-        if (ctx.params.tags && ctx.params.tags.length > 0) {
-          where.tags = { [Op.overlap]: ctx.params.tags };
+        if (ctx.params.catalog) {
+          return Equipment.findAll({ where, attributes: ['id', 'name', 'inventory_number', 'working_status',
+            'write_off_status', 'tags', 'is_archived'], order: [['id', 'ASC']] });
         }
-
-        if (ctx.params.min_price !== undefined && ctx.params.min_price !== null) {
-          where.price = { [Op.gte]: ctx.params.min_price };
-        }
-        if (ctx.params.max_price !== undefined && ctx.params.max_price !== null) {
-          where.price = { ...where.price, [Op.lte]: ctx.params.max_price };
-        }
-
-        if (ctx.params.country) where.country = { [Op.iLike]: `%${ctx.params.country}%` };
-        if (ctx.params.manufacturer) where.manufacturer = { [Op.iLike]: `%${ctx.params.manufacturer}%` };
-        if (ctx.params.realism_class) where.realism_class = { [Op.iLike]: `%${ctx.params.realism_class}%` };
-
-        if (ctx.params.year_from) where.year_of_release = { [Op.gte]: ctx.params.year_from };
-        if (ctx.params.year_to) where.year_of_release = { ...where.year_of_release, [Op.lte]: ctx.params.year_to };
-
         return await Equipment.findAll({
           where,
           include: [
@@ -245,6 +306,7 @@ module.exports = {
       handler: async ctx => {
         const { id, ...data } = ctx.params;
 
+        delete data.extra_photos;
         validatePhotoFormat(data.photo);
 
         const equipment = await Equipment.findByPk(id);
@@ -360,10 +422,7 @@ module.exports = {
           );
         }
 
-        if (equipment.photo) {
-          const photoPath = resolveFilePath(PHOTOS_DIR, equipment.photo);
-          unlinkSafe(photoPath);
-        }
+        const oldPhotos = gallery.names(equipment);
 
         const additionalFiles = await AdditionalFile.findAll({
           where: { equipment_id: equipment.id }
@@ -386,6 +445,7 @@ module.exports = {
         removeEmptyDir(equipmentFolder);
 
         await equipment.destroy();
+        await gallery.removeUnused(oldPhotos, Equipment);
 
         return { success: true, message: 'Оборудование удалено навсегда' };
       }
@@ -654,49 +714,12 @@ module.exports = {
     uploadPhoto: {
       roles: uploadRoles,
       params: {
-        id: { type: 'number', integer: true, positive: true, convert: true },
-        file: { type: 'any', optional: true }
+        id: { type:'number', integer:true, positive:true, convert:true },
+        files: { type:'array', optional:true, max:12 },
+        keep: { type:'string', optional:true },
+        file: { type:'any', optional:true }
       },
-      handler: async ctx => {
-        const id = ctx.params.id;
-        const file = ctx.params.file || ctx.meta.file;
-
-        if (!file) throw new Error('Файл не передан');
-
-        const allowedTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/svg+xml'];
-        if (!allowedTypes.includes(file.mimetype)) {
-          throw new Error(`Неподдерживаемый тип файла: ${file.mimetype}`);
-        }
-
-        const maxSize = 5 * 1024 * 1024;
-        if (file.size > maxSize) {
-          throw new Error(`Файл слишком большой (макс 5MB)`);
-        }
-
-        const equipment = await Equipment.findByPk(id);
-        if (!equipment) throw new Error('Оборудование не найдено');
-
-        if (equipment.photo) {
-          const oldPath = resolveFilePath(PHOTOS_DIR, equipment.photo);
-          unlinkSafe(oldPath);
-        }
-
-        const originalName = file.originalname || file.filename || 'photo';
-        const timestamp = Date.now();
-        const cleanOriginal = safeFileName(originalName);
-        const filename = `${timestamp}_${cleanOriginal}`;
-
-        const filePath = path.join(PHOTOS_DIR, filename);
-        fs.copyFileSync(file.path, filePath);
-        try { fs.unlinkSync(file.path); } catch {}
-
-        await equipment.update({
-          photo: filename,
-          updated_by: ctx.meta.user?.id
-        });
-
-        return { success: true, photo: filename, message: 'Фото загружено' };
-      }
+      handler: ctx => gallery.upload(ctx, Equipment)
     },
 
     // ============================================
@@ -712,14 +735,14 @@ module.exports = {
         if (!equipment) throw new Error('Оборудование не найдено');
         if (!equipment.photo) throw new Error('У оборудования нет фото');
 
-        const photoPath = resolveFilePath(PHOTOS_DIR, equipment.photo);
-        unlinkSafe(photoPath);
-
+        const next = gallery.names(equipment).slice(1);
+        const old = equipment.photo;
         await equipment.update({
-          photo: '',
+          ...gallery.fields(next),
           updated_by: ctx.meta.user?.id
         });
 
+        await gallery.removeUnused([old], Equipment);
         return { success: true, message: 'Фото удалено' };
       }
     },
@@ -736,6 +759,9 @@ module.exports = {
 
         const xlsx = require('xlsx');
         const workbook = xlsx.readFile(file.path);
+        const warnings = [];
+        const importedPhotos = new Map();
+        const images = workbook.SheetNames.includes(photoExcel.title) ? await photoExcel.read(file.path) : new Map();
         const sheet = workbook.Sheets[workbook.SheetNames[0]];
         const rawRows = xlsx.utils.sheet_to_json(sheet, { header: 1, defval: '' });
 
@@ -833,7 +859,7 @@ module.exports = {
                 message: `Оборудование с инвентарным номером "${data.inventory_number}" уже существует`
               });
             } else {
-              await Equipment.create(data);
+              await photoExcel.create(data, images, Equipment, warnings, importedPhotos);
               createdItems.push(data.inventory_number);
             }
           } catch (error) {
@@ -844,7 +870,7 @@ module.exports = {
           }
         }
 
-        return { success: true, createdCount: createdItems.length, createdItems, errors };
+        return { success: true, createdCount: createdItems.length, createdItems, errors, warnings };
       }
     },
 
@@ -854,6 +880,7 @@ module.exports = {
     exportExcel: {
       roles: ['admin', 'methodist', 'technician'],
       params: {
+        filters: { type: 'object', props: equipmentFilterParams, optional: true },
         fields: { type: 'array', items: 'string', optional: true },
         equipmentIds: { type: 'array', items: 'number', optional: true }
       },
@@ -883,12 +910,12 @@ module.exports = {
           'realism_class': 'КЛАСС реалистичности'
         };
 
-        const where = {};
+        const where = equipmentWhere(ctx.params.filters || {});
         if (Array.isArray(ctx.params.equipmentIds)) {
           where.id = { [Op.in]: ctx.params.equipmentIds };
         }
 
-        const equipment = await Equipment.findAll({ where });
+        const equipment = await Equipment.findAll({ where, order: equipmentOrder(ctx.params.filters) });
 
         const workbook = new ExcelJS.Workbook();
         const worksheet = workbook.addWorksheet('Оборудование');
@@ -965,7 +992,9 @@ module.exports = {
           selectedFields.forEach((field, colIndex) => {
             const cell = row.getCell(colIndex + 3);
 
-            if (field === 'inventory_number') {
+            if (field === 'photo') {
+              cell.value = gallery.names(item).join('\n');
+            } else if (field === 'inventory_number') {
               cell.value = String(item[field] || '');
               cell.numFmt = '@';
             } else {
@@ -980,12 +1009,13 @@ module.exports = {
           });
         });
 
+        const missingPhotos = selectedFields.includes('photo') ? photoExcel.write(workbook, equipment) : [];
         const buffer = await workbook.xlsx.writeBuffer();
 
         return {
           success: true,
           data: Buffer.from(buffer).toString('base64'),
-          filename: 'equipment_export.xlsx'
+          filename: 'equipment_export.xlsx', missingPhotos
         };
       }
     }

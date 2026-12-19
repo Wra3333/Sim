@@ -2,23 +2,17 @@
 import { onMounted, onBeforeUnmount } from 'vue';
 import { useRouter } from 'vue-router';
 import { useAuthStore } from '../stores/auth.store';
-import {
-  useEquipmentStore,
-  useLessonsStore,
-  useTemplatesStore,
-  useRepairsStore,
-  useWorkTimeStore,
-} from '../stores';
 import { tabSync } from '../utils/tabSync';
 
 export function useTabSync() {
   const router = useRouter();
   const authStore = useAuthStore();
-  const equipmentStore = useEquipmentStore();
-  const lessonsStore = useLessonsStore();
-  const templatesStore = useTemplatesStore();
-  const repairsStore = useRepairsStore();
-  const workTimeStore = useWorkTimeStore();
+  const paginatedRoutes = new Set(['/', '/lessons', '/templates', '/repairs', '/analytics', '/logs']);
+  const refreshPagedList = () => window.dispatchEvent(new Event('paged-list-refresh'));
+
+  const refreshEquipmentPage = () => {
+    window.dispatchEvent(new Event('equipment-list-refresh'));
+  };
 
   let unsubscribe = null;
   let lastRefresh = Date.now();
@@ -28,51 +22,20 @@ export function useTabSync() {
   //  ОБРАБОТКА СООБЩЕНИЙ ИЗ ДРУГИХ ВКЛАДОК
   // ============================================
   const handleMessage = async (msg) => {
-    const { type, payload } = msg;
+    const { type } = msg;
     if (!type) return;
 
-    console.log('📩 [useTabSync] Получено:', type, payload);
+    if (router.currentRoute.value.path === '/equipment' && /^(equipment|repair):/.test(type)) {
+      refreshEquipmentPage();
+      return;
+    }
+
+    if (paginatedRoutes.has(router.currentRoute.value.path) && /^(equipment|repair|lesson|template):/.test(type)) {
+      refreshPagedList();
+      return;
+    }
 
     switch (type) {
-      // ---------- ОБОРУДОВАНИЕ ----------
-      case 'equipment:created':
-      case 'equipment:updated':
-      case 'equipment:deleted':
-      case 'equipment:restored':
-        await equipmentStore.fetchAll().catch(() => {});
-        break;
-
-      // ---------- ЗАНЯТИЯ ----------
-      case 'lesson:created':
-      case 'lesson:updated':
-      case 'lesson:deleted':
-      case 'lesson:completed':
-        await Promise.all([
-          lessonsStore.fetchAll().catch(() => {}),
-          workTimeStore.fetchAll().catch(() => {}),
-        ]);
-        break;
-
-      // ---------- ШАБЛОНЫ ----------
-      case 'template:created':
-      case 'template:updated':
-      case 'template:deleted':
-      case 'template:synced':
-        await templatesStore.fetchAll().catch(() => {});
-        // Синхронизация шаблона может затронуть занятия
-        await lessonsStore.fetchAll().catch(() => {});
-        break;
-
-      // ---------- РЕМОНТЫ ----------
-      case 'repair:created':
-      case 'repair:updated':
-      case 'repair:resolved':
-      case 'repair:deleted':
-        await repairsStore.fetchAll().catch(() => {});
-        // При ремонте может меняться статус оборудования
-        await equipmentStore.fetchAll().catch(() => {});
-        break;
-
       // ---------- АВТОРИЗАЦИЯ ----------
       case 'auth:login':
         if (!authStore.isAuthenticated) {
@@ -102,15 +65,18 @@ export function useTabSync() {
     if (now - lastRefresh < MIN_REFRESH_INTERVAL) return;
     lastRefresh = now;
 
-    console.log('🔄 [useTabSync] Обновление при возврате во вкладку');
+    if (!authStore.isAuthenticated) return;
+    if (router.currentRoute.value.path === '/equipment') {
+      refreshEquipmentPage();
+      return;
+    }
 
-    await Promise.allSettled([
-      equipmentStore.fetchAll(),
-      lessonsStore.fetchAll(),
-      templatesStore.fetchAll(),
-      repairsStore.fetchAll(),
-      workTimeStore.fetchAll(),
-    ]);
+    if (paginatedRoutes.has(router.currentRoute.value.path)) {
+      refreshPagedList();
+      return;
+    }
+
+
   };
 
   // ============================================

@@ -6,10 +6,11 @@
           <IconRepairs class="title-icon" />
           <span class="title-text">Журнал фиксации неисправностей</span>
         </h2>
-        <span class="count">Найдено заявок: {{ filteredRepairs.length }}</span>
+        <span class="count">Найдено заявок: {{ totalItems }}</span>
       </div>
 
       <div class="toolbar-right">
+        <ReportButton kind="repairs" :filters="pageQuery" :items="paginatedItems" :total="totalItems" />
         <div v-if="!isMobile" class="stats-badges">
           <span class="badge badge-success">
             <IconCheck class="badge-icon" />
@@ -33,9 +34,9 @@
         </button>
 
         <button
-          v-if="authStore.hasRole('admin', 'methodist', 'technician')"
+          v-if="canCreate"
           class="btn btn-primary"
-          @click="openCreateForm"
+          @click="toggleCreateForm"
         >
           <IconPlus class="btn-icon" />
           <span class="btn-text">Создать заявку</span>
@@ -46,6 +47,12 @@
     <div v-if="!isNarrow && !isMobile" class="hotkey-hint">
       <span>Нажмите <kbd>Enter</kbd> для открытия/закрытия формы</span>
     </div>
+
+    <FilterTabs v-model="repairsFilters.status" label="Статус заявок" :options="[
+      { value: 'new', label: 'Активные', count: stats.active },
+      { value: 'resolved', label: 'Закрытые', count: stats.resolved },
+      { value: '', label: 'Все заявки', count: stats.active + stats.resolved }
+    ]" />
 
     <!-- DESKTOP -->
     <template v-if="!isMobile">
@@ -62,9 +69,8 @@
 
         <div class="filter-group">
           <label>Оборудование</label>
-          <EquipmentMultiSelect tag-filter
+          <PagedEquipmentSelect tag-filter
             v-model="filterEquipmentIds"
-            :equipment-options="equipmentItems"
             :only-working="false"
             placeholder="Введите название или инв. номер..."
           />
@@ -87,7 +93,7 @@
 
       <RepairsTableSkeleton v-if="loading" />
 
-      <div v-else-if="filteredRepairs.length === 0" class="empty-state">
+      <div v-else-if="paginatedItems.length === 0" v-show="!pageFailed" class="empty-state">
         <IconList class="empty-icon" />
         <span>Заявок не найдено</span>
       </div>
@@ -96,22 +102,12 @@
         <table class="repairs-table">
           <thead>
             <tr>
-              <th class="col-date sortable" :class="{ 'sort-active': sortField === 'detection_date' }" @click="toggleSort('detection_date')">
-                Дата
-                <span class="sort-icon" v-if="sortField === 'detection_date'">{{ sortDirection === 'desc' ? '↓' : '↑' }}</span>
+              <th v-for="column in sortColumns" :key="column.key" :class="column.css" scope="col"
+                  :aria-sort="sortField === column.key ? (sortDirection === 'desc' ? 'descending' : 'ascending') : null">
+                <button type="button" @click="toggleSort(column.key)">
+                  {{ column.label }}<span aria-hidden="true">{{ sortField === column.key ? (sortDirection === 'desc' ? '↓' : '↑') : '↕' }}</span>
+                </button>
               </th>
-              <th class="col-equipment sortable" :class="{ 'sort-active': sortField === 'equipment' }" @click="toggleSort('equipment')">
-                Оборудование
-                <span class="sort-icon" v-if="sortField === 'equipment'">{{ sortDirection === 'desc' ? '↓' : '↑' }}</span>
-              </th>
-              <th class="col-description">Описание</th>
-              <th class="col-detected-by">Кто выявил</th>
-              <th class="col-possibility">Возможность устранения</th>
-              <th class="col-status sortable" :class="{ 'sort-active': sortField === 'status' }" @click="toggleSort('status')">
-                Статус
-                <span class="sort-icon" v-if="sortField === 'status'">{{ sortDirection === 'desc' ? '↓' : '↑' }}</span>
-              </th>
-              <th class="col-resolved-by">Кто устранил</th>
               <th class="col-actions">Действия</th>
             </tr>
           </thead>
@@ -135,7 +131,7 @@
     <template v-else>
       <RepairsTableSkeleton v-if="loading" />
 
-      <div v-else-if="filteredRepairs.length === 0" class="empty-state">
+      <div v-else-if="paginatedItems.length === 0" v-show="!pageFailed" class="empty-state">
         <IconList class="empty-icon" />
         <span>Заявок не найдено</span>
       </div>
@@ -154,8 +150,11 @@
       </div>
     </template>
 
-    <button v-if="!loading && showPagination" type="button" class="btn btn-outline-primary btn-sm my-2" @click="showAll = !showAll; currentPage = 1">{{ showAll ? 'Свернуть' : 'Показать все (' + filteredRepairs.length + ')' }}</button>
-      <Pagination
+    <button v-if="!loading && showPagination" type="button" class="btn btn-outline-primary btn-sm my-2" @click="toggleShowAll()">{{ showAll ? 'По страницам' : 'Показать все (' + totalItems + ')' }}</button>
+    <PageLoadError v-if="pageFailed" :partial="paginatedItems.length > 0" @retry="retryPage" />
+    <div v-else-if="hasMore && !loading && !loadingMore" ref="pageSentinel" style="height: 1px"></div>
+    <span v-if="loadingMore" role="status">Загрузка…</span>
+    <Pagination
       v-if="!loading && showPagination && !showAll"
       v-model:current-page="currentPage"
       :total-pages="totalPages"
@@ -182,10 +181,9 @@
               </div>
               <div class="filter-group">
                 <label>Оборудование</label>
-                <EquipmentMultiSelect tag-filter
+                <PagedEquipmentSelect tag-filter
                   v-model="filterEquipmentIds"
-                  :equipment-options="equipmentItems"
-            :only-working="false"
+                  :only-working="false"
                   placeholder="Введите название или инв. номер..."
                 />
               </div>
@@ -209,7 +207,7 @@
       </div>
     </transition>
 
-    <RepairFormDrawer
+    <RepairFormDrawer ref="formDrawer"
       :visible="showForm"
       :repair="editingRepair"
       @close="closeForm"
@@ -238,13 +236,15 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onActivated, watch, onBeforeUnmount } from 'vue';
+import ReportButton from '../components/ReportButton.vue';
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import { storeToRefs } from 'pinia';
-import { useRepairsStore, useEquipmentStore } from '../stores';
+import { useRepairsStore } from '../stores';
 import { useUiStore } from '../stores/ui.store';
 import { useToastStore } from '../stores/toastStore';
 import { useAuthStore } from '../stores/auth.store';
 import { useUrlSync } from '../composables/useUrlSync';
+import { useFormShortcut } from '../composables/useFormShortcut';
 import { useConfirm } from '../composables/useConfirm';
 import RepairFormDrawer from '../components/repairs/RepairFormDrawer.vue';
 import ConfirmModal from '../components/ConfirmModal.vue';
@@ -252,8 +252,12 @@ import ResolveRepairModal from '../components/repairs/ResolveRepairModal.vue';
 import RepairCard from '../components/repairs/RepairCard.vue';
 import RepairMobileCard from '../components/repairs/RepairMobileCard.vue';
 import RepairsTableSkeleton from '../components/repairs/RepairsTableSkeleton.vue';
-import EquipmentMultiSelect from '../components/EquipmentMultiSelect.vue';
+import PagedEquipmentSelect from '../components/PagedEquipmentSelect.vue';
+import { cleanPageFilters, useServerPages } from '../composables/useServerPages';
+import { repairsApi } from '../api';
+import FilterTabs from '../components/FilterTabs.vue';
 import Pagination from '../components/Pagination.vue';
+import PageLoadError from '../components/PageLoadError.vue';
 import {
   IconRepairs, IconPlus, IconCheck, IconAlert,
   IconReset, IconList, IconFilter
@@ -261,14 +265,12 @@ import {
 
 const uiStore = useUiStore();
 const repairsStore = useRepairsStore();
-const equipmentStore = useEquipmentStore();
 const toast = useToastStore();
 const authStore = useAuthStore();
+const canCreate = computed(() => authStore.hasRole('admin', 'methodist', 'technician'));
 
 const { show, config, confirm, onConfirm, onCancel } = useConfirm();
 
-const { items: repairsItems } = storeToRefs(repairsStore);
-const { allEquipment: equipmentItems } = storeToRefs(equipmentStore);
 const { filters, pagination, editing } = storeToRefs(uiStore);
 
 // ===== MOBILE (≤ 1275px) — карточки =====
@@ -303,10 +305,7 @@ onBeforeUnmount(() => {
 
 const { openFromUrl } = useUrlSync({
   resolvers: {
-    repair: async (id) => {
-      if (repairsItems.value.length === 0) await repairsStore.fetchAll();
-      return repairsItems.value.find((r) => r.id === id) ?? null;
-    }
+    repair: async id => (await repairsApi.getAll({ id, page: 1, limit: 1 })).data.items[0] ?? null
   }
 });
 
@@ -328,6 +327,15 @@ const sortDirection = computed({
   set: (val) => { repairsFilters.value = { ...repairsFilters.value, sortDirection: val }; }
 });
 
+const sortColumns = [
+  { key: 'detection_date', label: 'Дата', css: 'col-date' },
+  { key: 'equipment', label: 'Оборудование', css: 'col-equipment' },
+  { key: 'nature_of_malfunction', label: 'Описание', css: 'col-description' },
+  { key: 'detected_by', label: 'Кто выявил', css: 'col-detected-by' },
+  { key: 'repair_possibility', label: 'Возможность устранения', css: 'col-possibility' },
+  { key: 'status', label: 'Статус', css: 'col-status' },
+  { key: 'resolved_by', label: 'Кто устранил', css: 'col-resolved-by' }
+];
 const toggleSort = (field) => {
   if (sortField.value === field) {
     sortDirection.value = sortDirection.value === 'desc' ? 'asc' : 'desc';
@@ -363,7 +371,7 @@ const currentPage = computed({
 const editingRepair = computed(() => {
   const id = editing.value.repair;
   if (!id) return null;
-  return repairsItems.value.find((r) => r.id === id) || null;
+  return focusedItem.value?.id === id ? focusedItem.value : null;
 });
 
 const showForm = computed({
@@ -373,7 +381,7 @@ const showForm = computed({
   set: (val) => { if (!val) uiStore.closeEdit('repair'); }
 });
 
-const loading = ref(true);
+const focusedItem = ref(null);
 const showResolveModal = ref(false);
 const resolvingRepair = ref(null);
 const isEditingResolvedBy = ref(false);
@@ -388,115 +396,31 @@ const activeFiltersCount = computed(() => {
   return n;
 });
 
-const filterConfig = {
-  status: {
-    filterFn: (item, value) => {
-      if (!value) return true;
-      if (value === 'resolved') return item.is_resolved === true;
-      if (value === 'new') return item.is_resolved === false;
-      return true;
-    }
-  },
-  equipmentIds: {
-    filterFn: (item, value) => {
-      if (!value || value.length === 0) return true;
-      const ids = value.map((id) => Number(id));
-      return ids.includes(item.equipment_id);
-    }
-  },
-  dateFrom: {
-    filterFn: (item, value) => {
-      if (!value) return true;
-      const from = new Date(value); from.setHours(0, 0, 0, 0);
-      return new Date(item.detection_date) >= from;
-    }
-  },
-  dateTo: {
-    filterFn: (item, value) => {
-      if (!value) return true;
-      const to = new Date(value); to.setHours(23, 59, 59, 999);
-      return new Date(item.detection_date) <= to;
-    }
-  }
-};
-
-const filteredRepairs = computed(() => {
-  const list = [...repairsItems.value];
-  const field = sortField.value;
-  const dir = sortDirection.value === 'desc' ? -1 : 1;
-
-  list.sort((a, b) => {
-    let va, vb;
-    if (field === 'detection_date') {
-      va = new Date(a.detection_date).getTime() || 0;
-      vb = new Date(b.detection_date).getTime() || 0;
-      return (va - vb) * dir;
-    }
-    if (field === 'equipment') {
-      va = (a.equipment?.name || '').toLowerCase();
-      vb = (b.equipment?.name || '').toLowerCase();
-    } else if (field === 'status') {
-      va = a.is_resolved ? 1 : 0;
-      vb = b.is_resolved ? 1 : 0;
-    } else {
-      return 0;
-    }
-    if (va < vb) return -1 * dir;
-    if (va > vb) return 1 * dir;
-    return 0;
-  });
-
-  const allFilters = { ...repairsFilters.value };
-
-  return list.filter((item) => {
-    let result = true;
-    for (const [key, cfg] of Object.entries(filterConfig)) {
-      const filterValue = allFilters[key];
-      if (filterValue !== undefined && filterValue !== null && filterValue !== '') {
-        if (Array.isArray(filterValue)) {
-          if (filterValue.length > 0) result = result && cfg.filterFn(item, filterValue);
-        } else {
-          result = result && cfg.filterFn(item, filterValue);
-        }
-      }
-    }
-    return result;
-  });
-});
-
-const showAll = ref(false);
 const pageSize = 8;
-
-const totalPages = computed(() =>
-  Math.ceil(filteredRepairs.value.length / pageSize) || 1
-);
-
-const paginatedItems = computed(() => {
-  if (showAll.value) return filteredRepairs.value;
-  const start = (currentPage.value - 1) * pageSize;
-  return filteredRepairs.value.slice(start, start + pageSize);
+const pageQuery = computed(() => {
+  const { status, equipmentIds, dateFrom, dateTo, ...filters } = repairsFilters.value;
+  const start = dateFrom ? new Date(dateFrom + 'T00:00:00') : undefined;
+  const end = dateTo ? new Date(dateTo + 'T00:00:00') : undefined;
+  if (end) end.setDate(end.getDate() + 1);
+  return cleanPageFilters({ ...filters, equipmentIds: equipmentIds?.map(Number),
+    dateFrom: start?.toISOString(), dateTo: end?.toISOString(),
+    is_resolved: status ? status === 'resolved' : undefined });
 });
-
-const showPagination = computed(() => filteredRepairs.value.length > pageSize);
+const stats = ref({ active: 0, resolved: 0 });
+const {
+  items: paginatedItems, total: totalItems, loading, loadingMore, failed: pageFailed,
+  sentinel: pageSentinel, hasMore, showAll, totalPages, showPagination,
+  toggleShowAll, load: loadPage, retry: retryPage
+} = useServerPages({
+  page: currentPage, pageSize, filters: pageQuery,
+  request: async params => (await repairsApi.getAll(params)).data,
+  onResult: data => { stats.value = data.stats; }
+});
 const resetPage = () => { currentPage.value = 1; };
 
-const stats = computed(() => ({
-  total: repairsItems.value.length,
-  resolved: repairsItems.value.filter((r) => r.is_resolved).length,
-  active: repairsItems.value.filter((r) => !r.is_resolved).length
-}));
-
-const loadRepairs = async () => {
-  loading.value = true;
-  try {
-    await Promise.all([repairsStore.fetchAll(), equipmentStore.fetchAll()]);
-  } catch (error) {
-    console.error('Error loading repairs:', error);
-    toast.error('Ошибка загрузки заявок');
-  } finally {
-    loading.value = false;
-  }
-};
+async function loadRepairs() {
+  await loadPage();
+}
 
 const resetAllFilters = () => {
   uiStore.resetFilters('repairs');
@@ -508,6 +432,7 @@ const openCreateForm = () => uiStore.openCreate('repair');
 
 const openEditForm = (repair) => {
   if (!repair?.id) return;
+  focusedItem.value = repair;
   uiStore.openEdit('repair', repair.id);
 };
 
@@ -558,45 +483,25 @@ const confirmDelete = async (id) => {
   }
 };
 
-const handleKeydown = (e) => {
-  if (isMobile.value) return;
-  if (e.key === 'Enter') {
-    const tag = e.target.tagName.toLowerCase();
-    if (tag !== 'input' && tag !== 'textarea' && tag !== 'select') {
-      e.preventDefault();
-      if (showForm.value) closeForm();
-      else openCreateForm();
-    }
-  }
-};
-
-watch(
-  [
-    () => repairsFilters.value.status,
-    () => JSON.stringify(repairsFilters.value.equipmentIds || []),
-    () => repairsFilters.value.dateFrom,
-    () => repairsFilters.value.dateTo
-  ],
-  () => { resetPage(); }
-);
-
+onBeforeUnmount(() => window.removeEventListener('paged-list-refresh', loadRepairs));
 onMounted(async () => {
+  window.addEventListener('paged-list-refresh', loadRepairs);
+
   await loadRepairs();
 
   const { found, item, id } = await openFromUrl('repair', { queryKey: 'repairs_edit' });
   if (found) openEditForm(item);
   else if (id) toast.warning(`Заявка с ID ${id} не найдена`);
-
-  document.addEventListener('keydown', handleKeydown);
 });
 
-onActivated(async () => {
-  try { await Promise.all([repairsStore.fetchAll(), equipmentStore.fetchAll()]); }
-  catch (error) { console.error('Error loading repairs:', error); }
-});
 
-onBeforeUnmount(() => {
-  document.removeEventListener('keydown', handleKeydown);
+const formDrawer = ref(null);
+const toggleCreateForm = useFormShortcut({
+  open: openCreateForm,
+  close: () => formDrawer.value?.requestClose(),
+  visible: showForm,
+  canOpen: canCreate,
+  blocked: () => mobileFiltersOpen.value || show.value || showResolveModal.value
 });
 </script>
 
@@ -615,7 +520,7 @@ onBeforeUnmount(() => {
   font-size: 24px; font-weight: 600; margin-bottom: 4px;
   color: #212529; display: flex; align-items: center; gap: 8px;
 }
-.toolbar-left h2 .title-icon { width: 24px; height: 24px; stroke: #212529; }
+.toolbar-left h2 .title-icon { width: 24px; height: 24px; stroke: currentColor; }
 .toolbar-left .count { color: #6c757d; font-size: 14px; }
 
 .toolbar-right {
@@ -656,14 +561,14 @@ onBeforeUnmount(() => {
   padding: 0 6px; font-size: 10.5px; line-height: 16px;
   min-width: 16px; text-align: center;
 }
-.btn-primary { background: #0d6efd; color: white; border-color: #0d6efd; }
-.btn-primary:hover { background: #0b5ed7; border-color: #0a58ca; }
+.btn-primary { background: var(--color-primary); color: white; border-color: var(--color-primary); }
+.btn-primary:hover { background: var(--color-primary-dark); border-color: var(--color-primary-dark); }
 .btn-outline-secondary { background: transparent; color: #6c757d; border: 1px solid #6c757d; }
 .btn-outline-secondary:hover { background: #6c757d; color: white; }
 .btn-active {
-  background: #e7f1ff !important;
-  color: #0d6efd !important;
-  border-color: #0d6efd !important;
+  background: var(--color-primary-light) !important;
+  color: var(--color-primary) !important;
+  border-color: var(--color-primary) !important;
 }
 
 /* ==========================================
@@ -687,8 +592,8 @@ onBeforeUnmount(() => {
   font-size: 14px; background: white; width: 100%;
 }
 .filter-group .form-control:focus {
-  border-color: #80bdff; outline: 0;
-  box-shadow: 0 0 0 0.2rem rgba(0, 123, 255, 0.25);
+  border-color: var(--color-primary-ring); outline: 0;
+  box-shadow: 0 0 0 0.2rem rgba(var(--color-primary-rgb), 0.25);
 }
 
 .date-filters { flex-direction: row; align-items: center; gap: 6px; }
@@ -739,10 +644,10 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 .repairs-table th.sortable:hover { background: #e9ecef; }
-.repairs-table th.sort-active { color: #0d6efd; }
+.repairs-table th.sort-active { color: var(--color-primary); }
 .sort-icon {
   display: inline-block; margin-left: 4px; font-size: 12px;
-  color: #0d6efd; font-weight: 700;
+  color: var(--color-primary); font-weight: 700;
 }
 
 /* Ширины колонок */

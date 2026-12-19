@@ -5,7 +5,7 @@ const fs = require('fs');
 
 
 // Папка для хранения фото
-const uploadDir = path.join(__dirname, '../../uploads');
+const uploadDir = path.join(__dirname, '../../uploads/temp');
 
 if (!fs.existsSync(uploadDir)) {
   fs.mkdirSync(uploadDir, { recursive: true });
@@ -54,20 +54,19 @@ module.exports = async (req, res, next) => {
 
     const meta = await authorizeUpload(req, res);
     if (!meta) return;
-    photoUpload.single('photo')(req, res, (err) => {
+    photoUpload.array('photo', 12)(req, res, (err) => {
       if (err) {
         res.writeHead(400, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
         res.end(JSON.stringify({ error: err.message }));
         return;
       }
 
-      if (!req.file) {
+      if (!req.files?.length && !req.body.keep) {
         res.writeHead(400, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
         res.end(JSON.stringify({ error: 'Файл не получен' }));
         return;
       }
 
-      console.log('📸 [uploadPhoto] Файл сохранен:', req.file.filename);
 
       // ✅ Извлекаем meta — из $ctx или из JWT
 
@@ -75,7 +74,7 @@ module.exports = async (req, res, next) => {
         'equipment.uploadPhoto',
         {
           id: Number(id),
-          file: req.file
+          files: req.files, keep: req.body.keep
         },
         { meta: { ...meta, ...requestInfo(req) } }
       )
@@ -87,7 +86,7 @@ module.exports = async (req, res, next) => {
         console.error('❌ Ошибка загрузки фото:', err.message);
         res.writeHead(500, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
         res.end(JSON.stringify({ error: err.message }));
-      });
+      }).finally(() => req.files.forEach(file => fs.unlink(file.path, () => {})));
     });
   } else {
     next();

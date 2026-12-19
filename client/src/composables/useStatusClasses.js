@@ -29,8 +29,8 @@ export function useStatusClasses() {
     const map = {
       'Исправен': 'badge-success',
       'Частично неисправен': 'badge-warning', 
-      'Требует ремонта': 'badge-warning',
-      'В ремонте': 'badge-danger'
+      'Требует ремонта': 'badge-danger',
+      'В ремонте': 'badge-warning'
     };
     return map[status] || 'badge-secondary';
   };

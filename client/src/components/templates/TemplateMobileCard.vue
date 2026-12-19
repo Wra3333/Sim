@@ -1,5 +1,5 @@
 <template>
-  <div class="template-mobile-card" @click="$emit('edit', template)">
+  <div class="template-mobile-card" v-swipe="{left:equipmentNames.length > 3 && [expanded ? 'Свернуть' : 'Оборудование', () => expanded = !expanded], right:canEdit && ['Изменить', () => $emit('edit',template)]}" @click="canEdit && $emit('edit', template)">
     <div class="card-header">
       <span class="template-title">{{ template.title || 'Без названия' }}</span>
       <span class="status-badge" :class="template.is_active ? 'status-active' : 'status-inactive'">
@@ -7,8 +7,11 @@
       </span>
     </div>
 
+    <div v-if="template.category" class="card-row">
+      <span class="label">Категория</span><span class="value">{{ template.category }}</span>
+    </div>
     <div class="card-row">
-      <span class="label">Дисциплина:</span>
+      <span class="label">Дисциплина</span>
       <span class="value">{{ template.discipline || '—' }}</span>
     </div>
     <div class="card-row">
@@ -20,13 +23,13 @@
       <span v-for="(name, i) in (expanded ? equipmentNames : equipmentNames.slice(0, 3))" :key="i" class="equipment-chip">
         {{ name }}
       </span>
-      <button type="button" v-if="equipmentNames.length > 3" class="equipment-chip more" @click.stop="expanded = !expanded">{{ expanded ? 'Свернуть' : 'Показать все (' + equipmentNames.length + ')' }}</button>
+      <button type="button" v-if="equipmentNames.length > 3" class="equipment-chip more" :aria-expanded="expanded" :aria-label="expanded ? 'Свернуть список оборудования' : 'Показать всё оборудование'" :title="expanded ? 'Свернуть' : 'Показать всё оборудование'" @click.stop="expanded = !expanded">{{ expanded ? '−' : '+' }}</button>
     </div>
 
     <div v-if="Array.isArray(template.tags) && template.tags.length" class="template-meta-tags">
       <span v-for="tag in template.tags" :key="tag" class="template-meta-tag">#{{ tag }}</span>
     </div>
-    <div class="card-actions" @click.stop>
+    <div v-if="canEdit" class="card-actions" @click.stop>
       <button class="btn btn-outline-secondary btn-sm" @click="$emit('edit', template)">
         <IconEdit class="btn-icon" /> Изменить
       </button>
@@ -38,6 +41,10 @@
 </template>
 
 <script setup>
+import { vSwipe } from '../../composables/swipe'
+import { useAuthStore } from '../../stores/auth.store';
+const authStore = useAuthStore();
+const canEdit = authStore.hasRole('admin','methodist','lab_assistant');
 import { computed, ref } from 'vue';
 import { IconEdit, IconTrash } from '../icons';
 
@@ -98,7 +105,7 @@ const equipmentNames = computed(() => {
   max-width: 100%; overflow: hidden;
   text-overflow: ellipsis; white-space: nowrap;
 }
-.equipment-chip.more { background: #e7f1ff; color: #0d6efd; }
+.equipment-chip.more { background: var(--color-primary-light); color: var(--color-primary); }
 
 .card-actions {
   display: flex; gap: 6px; margin-top: 10px;
@@ -107,5 +114,17 @@ const equipmentNames = computed(() => {
 .card-actions .btn { height: 34px; padding: 4px 10px; }
 
 .template-meta-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; min-width: 0; }
-.template-meta-tag { background: #e5eff8; color: #004b76; border-radius: 4px; padding: 2px 6px; font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; max-width: 100%; }
+.template-meta-tag { background: var(--color-primary-light); color: var(--color-primary-dark); border-radius: 4px; padding: 2px 6px; font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; max-width: 100%; }
+.equipment-chip.more {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  padding: 0 4px;
+  border: 1px solid var(--color-border);
+  font-size: 15px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.card-actions .btn {min-width:40px;min-height:40px}
+.card-row .value {overflow-wrap:anywhere;min-width:0}
 </style>

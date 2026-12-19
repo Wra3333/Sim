@@ -21,70 +21,35 @@
         </router-link>
       </div>
 
-      <nav class="nav">
-        <router-link to="/" class="nav-link" exact-active-class="active">
-          <span class="icon"><IconDashboard /></span>
-          <span class="nav-text">Дашборд</span>
+      <nav class="nav" @click="releaseLinkFocus">
+        <router-link v-for="item in menu.filter(link => !hiddenLinks.includes(link.path))"
+          :key="item.path" :to="item.path" class="nav-link" exact-active-class="active">
+          <span class="icon"><component :is="item.icon" /></span>
+          <span class="nav-text">{{ item.title }}</span>
         </router-link>
-
-        <router-link to="/equipment" class="nav-link" active-class="active">
-          <span class="icon"><IconEquipment /></span>
-          <span class="nav-text">Оборудование</span>
-        </router-link>
-
-        <router-link to="/repairs" class="nav-link" active-class="active">
-          <span class="icon"><IconRepairs /></span>
-          <span class="nav-text">Неисправности</span>
-        </router-link>
-
-        <router-link to="/lessons" class="nav-link" active-class="active">
-          <span class="icon"><IconLessons /></span>
-          <span class="nav-text">Занятия</span>
-        </router-link>
-
-        <router-link to="/templates" class="nav-link" active-class="active">
-          <span class="icon"><IconTemplates /></span>
-          <span class="nav-text">Шаблоны</span>
-        </router-link>
-
-        <router-link to="/analytics" class="nav-link" active-class="active">
-          <span class="icon"><IconAnalytics /></span>
-          <span class="nav-text">Аналитика</span>
-        </router-link>
-
-        <router-link
-          v-if="authStore.isAdmin"
-          to="/logs"
-          class="nav-link"
-          active-class="active"
-        >
-          <span class="icon"><IconLogs /></span>
-          <span class="nav-text">Журнал</span>
-        </router-link>
-
-        <router-link
-          v-if="authStore.isAdmin"
-          to="/backups"
-          class="nav-link"
-          active-class="active"
-        >
-          <span class="icon"><IconLogs /></span>
-          <span class="nav-text">Резервные копии</span>
-        </router-link>
-
-        <router-link
-          v-if="authStore.isAdmin"
-          to="/users"
-          class="nav-link"
-          active-class="active"
-        >
-          <span class="icon"><IconUser /></span>
-          <span class="nav-text">Пользователи</span>
-        </router-link>
+        <button class="nav-link customize" title="Настроить меню" aria-label="Настроить меню" type="button" @click="menuDialog.showModal()">
+          <span class="icon"><IconMore /></span>
+        </button>
       </nav>
+      <Teleport to="body">
+        <dialog ref="menuDialog" class="menu-settings" @click.self="menuDialog.close()">
+          <section>
+            <h3>Разделы меню</h3>
+            <label v-for="item in menu" :key="item.path">
+              <input type="checkbox" :checked="!hiddenLinks.includes(item.path)" @change="toggleLink(item.path)">
+              {{ item.title }}
+            </label>
+            <footer><button class="btn btn-outline-secondary" @click="hiddenLinks=[]">Показать все</button>
+              <button class="btn btn-primary" @click="menuDialog.close()">Готово</button></footer>
+          </section>
+        </dialog>
+      </Teleport>
 
       <div class="user">
-        <div class="avatar"><IconUser /></div>
+        <button class="avatar" type="button" title="Изменить фото" @click="avatarDialog.showModal()">
+          <img v-if="avatar" :src="avatar" alt="Фото профиля" /><IconUser v-else />
+        </button>
+
         <div class="user-info">
           <div class="name" :title="authStore.user?.name || 'Пользователь'">
             {{ truncate(authStore.user?.name || 'Пользователь', 18) }}
@@ -156,7 +121,16 @@
   <!-- ============================== -->
   <!-- ДИАЛОГОВОЕ ОКНО "ЕЩЁ"           -->
   <!-- ============================== -->
-  <SidebarMoreModal
+        <dialog ref="avatarDialog" class="photo-dialog" @click.self="avatarDialog.close()">
+          <h3>Фото профиля</h3>
+          <img v-if="avatar" :src="avatar" alt="Фото профиля">
+          <p>Фото сохранится в этом браузере.</p>
+          <input type="file" accept="image/png,image/jpeg,image/webp" @change="setPhoto">
+          <p role="alert">{{ photoError }}</p>
+          <button v-if="avatar" class="btn btn-outline-danger" @click="avatar = ''">Удалить фото</button>
+          <button class="btn btn-primary" @click="avatarDialog.close()">Готово</button>
+        </dialog>
+  <SidebarMoreModal :avatar="avatar" @photo="avatarDialog.showModal()"
     :open="moreOpen"
     :logging-out="loggingOut"
     @close="closeMore"
@@ -178,6 +152,7 @@ import {
   IconTemplates,
   IconLessons,
   IconAnalytics,
+  IconBook,
   IconLogs,
   IconUser,
   IconPlus,
@@ -186,6 +161,41 @@ import {
 } from '../icons';
 
 const authStore = useAuthStore();
+import { useStorage } from '@vueuse/core'
+const menuDialog = ref(null)
+const hiddenLinks = useStorage(computed(() => 'sidebar-hidden-' + authStore.user?.id), [])
+const menu = computed(() => [
+  ['/', 'Дашборд', IconDashboard], ['/equipment','Оборудование',IconEquipment],
+  ['/repairs','Неисправности',IconRepairs], ['/lessons','Занятия',IconLessons],
+  ['/templates','Шаблоны',IconTemplates], ['/analytics','Аналитика',IconAnalytics],
+  ['/docs','Документация',IconBook],
+  ...(authStore.isAdmin ? [['/logs','Журнал',IconLogs],['/backups','Резервные копии',IconLogs],['/users','Пользователи',IconUser]] : [])
+].map(([path,title,icon]) => ({path,title,icon})))
+function toggleLink(path) {
+  hiddenLinks.value = hiddenLinks.value.includes(path) ? hiddenLinks.value.filter(p=>p!==path) : [...hiddenLinks.value,path]
+}
+const avatarDialog = ref(null), photoError = ref('');
+const avatar = ref(localStorage.getItem('avatar-' + authStore.user?.id) || '');
+async function setPhoto(event) {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  photoError.value = '';
+  try {
+    if (!['image/png','image/jpeg','image/webp'].includes(file.type) || file.size > 10485760) throw Error();
+    const image = await createImageBitmap(file);
+    const size = Math.min(image.width,image.height);
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 256;
+    canvas.getContext('2d').drawImage(image,(image.width-size)/2,(image.height-size)/2,size,size,0,0,256,256);
+    image.close();
+    avatar.value = canvas.toDataURL('image/jpeg',0.88);
+  } catch { photoError.value = 'Выберите PNG, JPEG или WebP до 10 МБ.'; }
+}
+watch(avatar, value => {
+  try { localStorage.setItem('avatar-' + authStore.user.id,value); }
+  catch { photoError.value = 'Не удалось сохранить фото в браузере.'; }
+});
 const router = useRouter();
 const route = useRoute();
 const uiStore = useUiStore();
@@ -202,6 +212,12 @@ const toggleSidebar = () => uiStore.toggleSidebar();
 
 const openMore = () => { moreOpen.value = true; };
 const closeMore = () => { moreOpen.value = false; };
+
+const releaseLinkFocus = event => {
+  if (event.detail > 0 && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+    event.target.closest('a[href]')?.blur();
+  }
+};
 
 const roleLabel = computed(() => {
   const labels = {
@@ -280,16 +296,18 @@ onUnmounted(() => {
   background: transparent;
   transition: background 0.2s;
 }
-.sidebar-trigger:hover { background: rgba(13, 110, 253, 0.08); }
+.sidebar-trigger:hover { background: rgba(var(--color-primary-rgb), 0.08); }
 
 /* ============================================
    САЙДБАР (десктоп)
    ============================================ */
 .sidebar {
   width: 260px;
-  min-height: 100vh;
-  background: linear-gradient(180deg, #1565c0 0%, #0d47a1 100%);
-  color: #fff;
+  height: 100vh;
+  height: 100dvh;
+  align-self: flex-start;
+  background: var(--color-white);
+  color: var(--color-text);
   display: flex;
   flex-direction: column;
   padding: 24px 16px;
@@ -298,9 +316,10 @@ onUnmounted(() => {
   transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1),
               padding 0.3s cubic-bezier(0.4, 0, 0.2, 1),
               opacity 0.2s ease-in-out;
-  box-shadow: 2px 0 12px rgba(0, 0, 0, 0.15);
+  box-shadow: 2px 0 12px rgba(38, 51, 66, 0.08);
   overflow: hidden; /* Обрезаем всё, что не влезает */
-  position: relative;
+  position: sticky;
+  top: 0;
   z-index: 10;
 }
 
@@ -333,46 +352,58 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   padding: 4px 0 16px 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+  border-bottom: 1px solid var(--color-border);
   margin-bottom: 20px;
 }
-.logo-link { display: block; width: 100%; text-decoration: none; }
+.logo-link {
+  display: block;
+  width: 100%;
+  padding: 12px 9px;
+  border-radius: 10px;
+  background: #ffffff;
+  text-decoration: none;
+}
 
 /* Навигация */
-.nav { 
-  flex: 1; 
-  display: flex; 
-  flex-direction: column; 
-  gap: 2px; 
+.nav {
+  flex: 1;
+  display: flex;
+  flex-flow: column nowrap;
+  min-height: 0;
+  gap: 2px;
+  overflow: auto;
+  overscroll-behavior-y: contain;
 }
 
 .nav-link {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 12px 16px;
+  padding: 10px 14px;
   border-radius: 10px;
-  color: rgba(255, 255, 255, 0.85);
+  color: var(--color-text-secondary);
   text-decoration: none;
   transition: background 0.2s, color 0.2s, box-shadow 0.2s;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 500;
   white-space: nowrap;
   flex-shrink: 0;
   width: 100%;
 }
-.nav-link:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
+.nav-link:hover { background: var(--color-bg); color: var(--color-text); }
 .nav-link.active {
-  background: rgba(255, 255, 255, 0.18);
-  color: #fff;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  background: var(--color-primary-light);
+  color: var(--color-primary-dark);
 }
 .nav-link .icon {
   width: 24px; height: 24px;
   display: flex; align-items: center; justify-content: center;
   flex-shrink: 0;
 }
+.nav-link .icon, .bottom-link .icon { color: var(--color-brand-icon); }
 .nav-link .icon :deep(svg) { stroke: currentColor; width: 20px; height: 20px; }
+.nav-link:focus-visible, .bottom-link:focus-visible { outline-offset: -2px; }
+.nav-link.active .icon { color: var(--color-primary); }
 .nav-link.active .icon :deep(svg) { stroke-width: 2.5px; }
 
 /* Пользователь */
@@ -381,33 +412,33 @@ onUnmounted(() => {
   align-items: center;
   gap: 12px;
   padding-top: 20px;
-  border-top: 1px solid rgba(255, 255, 255, 0.15);
+  border-top: 1px solid var(--color-border);
   margin-top: auto;
   min-height: 60px;
 }
 .avatar {
-  width: 40px; height: 40px;
-  background: rgba(255, 255, 255, 0.15);
+  width: 54px; height: 54px;
+  background: var(--color-bg);
   border-radius: 50%;
   display: flex; align-items: center; justify-content: center;
-  flex-shrink: 0; color: #fff;
+  flex-shrink: 0; color: var(--color-text);
 }
-.avatar :deep(svg) { stroke: #fff; width: 20px; height: 20px; }
+.avatar :deep(svg) { stroke: currentColor; width: 20px; height: 20px; }
 
 .user-info { flex: 1; min-width: 0; overflow: hidden; }
 .name {
-  font-size: 14px; font-weight: 600; color: #fff;
+  font-size: 14px; font-weight: 600; color: var(--color-text);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   max-width: 120px;
 }
 .role {
-  font-size: 12px; color: rgba(255, 255, 255, 0.7);
+  font-size: 12px; color: var(--color-text-secondary);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   max-width: 120px;
 }
 .role-badge {
-  font-size: 10px; color: rgba(255, 255, 255, 0.55);
-  background: rgba(255, 255, 255, 0.1);
+  font-size: 10px; color: var(--color-text-secondary);
+  background: var(--color-bg);
   padding: 1px 6px; border-radius: 6px;
   display: inline-block; margin-top: 2px;
   text-transform: uppercase; letter-spacing: 0.3px;
@@ -415,9 +446,9 @@ onUnmounted(() => {
 .user-actions { display: flex; gap: 4px; flex-shrink: 0; align-items: center; }
 
 .icon-btn {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--color-bg);
   border: none;
-  color: rgba(255, 255, 255, 0.6);
+  color: var(--color-text-secondary);
   width: 32px; height: 32px;
   border-radius: 8px;
   cursor: pointer;
@@ -426,7 +457,7 @@ onUnmounted(() => {
   padding: 0;
   text-decoration: none;
 }
-.icon-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.2); color: #fff; }
+.icon-btn:hover:not(:disabled) { background: var(--color-primary-light); color: var(--color-primary-dark); }
 .icon-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .icon-btn :deep(svg) { stroke: currentColor; width: 18px; height: 18px; }
 
@@ -439,13 +470,13 @@ onUnmounted(() => {
 .sidebar-hint {
   margin-top: 16px;
   padding: 10px 12px;
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--color-bg);
   border-radius: 8px;
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.7);
+  color: var(--color-text-secondary);
   text-align: center;
   line-height: 1.4;
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--color-border);
   white-space: nowrap;
 }
 
@@ -482,8 +513,8 @@ onUnmounted(() => {
     align-items: center;
     justify-content: space-around;
     transform: none;
-    box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.2);
-    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: 0 -2px 12px rgba(38, 51, 66, 0.08);
+    border-top: 1px solid var(--color-border);
     z-index: 1000;
     overflow: hidden;
     opacity: 1; /* Сбрасываем прозрачность с десктопа */
@@ -493,7 +524,7 @@ onUnmounted(() => {
     height: 64px;
     padding: 0;
     transform: none;
-    box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.2);
+    box-shadow: 0 -2px 12px rgba(38, 51, 66, 0.08);
     overflow: hidden;
     opacity: 1; /* На мобилках панель всегда видима */
   }
@@ -534,7 +565,7 @@ onUnmounted(() => {
     border: none;
     cursor: pointer;
     font-family: inherit;
-    color: rgba(255, 255, 255, 0.7);
+    color: var(--color-text-secondary);
     text-decoration: none;
     font-size: 10px;
     font-weight: 500;
@@ -544,15 +575,15 @@ onUnmounted(() => {
     transition: background 0.2s, color 0.2s;
     min-width: 0;
   }
-  .bottom-link:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
-  .bottom-link.active { background: rgba(255, 255, 255, 0.12); color: #fff; }
+  .bottom-link:hover { background: var(--color-bg); color: var(--color-text); }
+  .bottom-link.active { background: var(--color-primary-light); color: var(--color-primary-dark); }
   .bottom-link.active::before {
     content: '';
     position: absolute;
     top: 0; left: 50%;
     transform: translateX(-50%);
     width: 24px; height: 3px;
-    background: #fff;
+    background: var(--color-primary);
     border-radius: 0 0 3px 3px;
   }
   .bottom-link .icon {
@@ -596,4 +627,22 @@ onUnmounted(() => {
     }
   }
 }
+
+.user .avatar {width:56px;height:56px;overflow:hidden;border:1px solid var(--color-border);padding:0}
+.avatar img {width:100%;height:100%;object-fit:cover}
+.photo-dialog {margin:auto;padding:20px;border:0;border-radius:14px;width:min(92vw,400px);color:var(--color-text)}
+.photo-dialog::backdrop {background:#142a4266}
+.photo-dialog img {display:block;width:140px;border-radius:50%;margin:14px auto}
+.photo-dialog input {max-width:100%}
+.photo-dialog button {margin:5px}
+
+.nav-link.customize {justify-content:center;align-self:center;flex:none;width:46px;height:30px;padding:0;margin:5px auto;border:1px solid var(--color-border);border-radius:16px;background:var(--color-bg)}
+.nav-link.customize .icon {transform:rotate(90deg)}
+.nav-link.customize:hover {background:var(--color-primary-light);border-color:var(--color-primary)}
+.menu-settings {margin:auto;padding:0;border:0;border-radius:14px;width:min(360px,94vw);max-height:88dvh;color:var(--color-text)}
+.menu-settings::backdrop {background:#15283966}
+.menu-settings section {padding:20px}
+.menu-settings h3 {font-size:18px}
+.menu-settings label,.menu-settings footer {display:flex;align-items:center;gap:10px;padding-block:6px}
+.menu-settings footer {margin-top:12px;justify-content:space-between}
 </style>

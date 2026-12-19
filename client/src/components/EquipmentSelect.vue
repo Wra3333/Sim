@@ -1,6 +1,5 @@
 <template>
-  <div class="equipment-select">
-    <EquipmentTagFilter v-if="tagFilter" v-model="selectedTag" :items="equipmentOptions" @change="showDropdown = true" />
+  <div ref="pickerRef" class="equipment-select" @focusout="onFocusOut" @keydown.esc="onEscape">
     <!-- Заголовок со счетчиком выбранных -->
     <div v-if="selectedIds.length > 0" class="selected-summary">
       <span class="summary-label">Выбрано:</span>
@@ -22,7 +21,6 @@
         type="text"
         v-model="searchQuery"
         @focus="showDropdown = true"
-        @blur="closeDropdown"
         :placeholder="placeholder"
         autocomplete="off"
         :disabled="disabled"
@@ -39,6 +37,7 @@
     </div>
 
     <!-- Список с чекбоксами -->
+    <EquipmentTagFilter v-if="tagFilter" v-model="selectedTag" :items="equipmentOptions" @change="onTagChange" />
     <div v-if="showDropdown && filteredItems.length > 0" class="options-list">
       <div class="options-header">
         <span class="found-count">Найдено: {{ filteredItems.length }}</span>
@@ -114,6 +113,7 @@
 
 <script setup>
 import EquipmentTagFilter from './EquipmentTagFilter.vue';
+import { onClickOutside } from '@vueuse/core';
 import { ref, computed, watch, nextTick } from 'vue';
 import { useEquipmentStore } from '../stores';
 
@@ -162,7 +162,7 @@ const equipmentStore = useEquipmentStore();
 const inputRef = ref(null);
 const searchQuery = ref('');
 const showDropdown = ref(false);
-let closeTimeout = null;
+const pickerRef = ref(null);
 
 // ============================================
 //  ВЫЧИСЛЯЕМЫЕ
@@ -248,15 +248,23 @@ const getStatusText = (eq) => {
   return eq.working_status || 'Неизвестно';
 };
 
-const closeDropdown = () => {
-  closeTimeout = setTimeout(() => {
-    showDropdown.value = false;
-  }, 200);
+const closeDropdown = () => { showDropdown.value = false; };
+const onFocusOut = event => {
+  if (!pickerRef.value?.contains(event.relatedTarget)) closeDropdown();
 };
+const onEscape = event => {
+  if (!showDropdown.value) return;
+  event.stopPropagation();
+  closeDropdown();
+};
+const onTagChange = event => {
+  closeDropdown();
+  event.target.blur();
+};
+onClickOutside(pickerRef, closeDropdown);
 
 // ОСНОВНАЯ ЛОГИКА: любые элементы можно выбирать/снимать
 const toggleSelect = (item) => {
-  clearTimeout(closeTimeout);
 
   const current = [...selectedIds.value];
   const index = current.indexOf(item.id);
@@ -270,7 +278,10 @@ const toggleSelect = (item) => {
   }
 
   emit('update:modelValue', current);
-  showDropdown.value = true;
+  if (filteredItems.value.every(option => current.includes(option.id))) {
+    closeDropdown();
+    inputRef.value?.blur();
+  }
 };
 
 // Выбрать все из НЕвыбранных (в отфильтрованном)
@@ -287,7 +298,8 @@ const selectAllFiltered = () => {
 
   emit('update:modelValue', current);
   added.forEach(item => emit('select', item));
-  showDropdown.value = true;
+  closeDropdown();
+  inputRef.value?.blur();
 };
 
 const clearSearch = () => {
@@ -335,19 +347,19 @@ defineExpose({
   align-items: center;
   gap: 8px;
   padding: 6px 10px;
-  background: #e7f1ff;
-  border: 1px solid #b8d4ff;
+  background: var(--color-primary-light);
+  border: 1px solid var(--color-primary-ring);
   border-radius: 4px;
   margin-bottom: 6px;
   font-size: 13px;
 }
 
 .summary-label {
-  color: #4a7bc7;
+  color: var(--color-primary-dark);
 }
 
 .summary-count {
-  background: #0d6efd;
+  background: var(--color-primary);
   color: #fff;
   font-weight: 600;
   font-size: 12px;
@@ -361,7 +373,7 @@ defineExpose({
   margin-left: auto;
   background: transparent;
   border: none;
-  color: #0d6efd;
+  color: var(--color-primary);
   font-size: 13px;
   cursor: pointer;
   padding: 2px 6px;
@@ -370,7 +382,7 @@ defineExpose({
 }
 
 .summary-clear:hover {
-  background: rgba(13, 110, 253, 0.1);
+  background: rgba(var(--color-primary-rgb), 0.1);
 }
 
 /* ============================================
@@ -393,9 +405,9 @@ defineExpose({
 }
 
 .input-wrapper input:focus {
-  border-color: #80bdff;
+  border-color: var(--color-primary-ring);
   outline: none;
-  box-shadow: 0 0 0 0.2rem rgba(0, 123, 255, 0.25);
+  box-shadow: 0 0 0 0.2rem rgba(var(--color-primary-rgb), 0.25);
 }
 
 .input-wrapper input:disabled {
@@ -466,7 +478,7 @@ defineExpose({
 
 .select-all-btn {
   font-size: 12px;
-  color: #0d6efd;
+  color: var(--color-primary);
   background: none;
   border: none;
   cursor: pointer;
@@ -522,11 +534,11 @@ defineExpose({
 }
 
 .option-item.selected {
-  background: #f0f7ff;
+  background: var(--color-primary-bg);
 }
 
 .option-item.selected:hover {
-  background: #e3f0ff;
+  background: var(--color-primary-light);
 }
 
 /* ============================================
@@ -545,14 +557,14 @@ defineExpose({
 }
 
 .option-item.broken.selected {
-  background: #f0f7ff;
+  background: var(--color-primary-bg);
 }
 
 .option-item input[type="checkbox"] {
   width: 16px;
   height: 16px;
   flex-shrink: 0;
-  accent-color: #0d6efd;
+  accent-color: var(--color-primary);
   pointer-events: none;
 }
 
@@ -660,4 +672,5 @@ defineExpose({
     display: none;
   }
 }
+.equipment-select :deep(.quick-tags) {margin: 8px 0 0}
 </style>

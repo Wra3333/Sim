@@ -7,7 +7,7 @@
     ></div>
 
     <div 
-      class="drawer" 
+      class="drawer managed-form-drawer"
       :class="{ 'drawer-open': visible }"
     >
       <div class="drawer-header">
@@ -23,8 +23,8 @@
         <button class="btn-close" @click="close">×</button>
       </div>
 
-      <div class="drawer-body">
-        <form @submit.prevent="submit">
+      <form class="drawer-form" @submit.prevent="submit">
+        <div class="drawer-body">
           <!-- Название -->
           <div class="form-group">
             <label>
@@ -53,6 +53,29 @@
               <input v-model="form.date" type="date" class="form-control" required />
             </div>
           </div>
+          <div class="form-group">
+            <label>
+              <IconTemplates class="label-icon" />
+              Использовать шаблон
+            </label>
+            <div class="template-select-wrapper">
+              <div class="template-picker" @focusout="!$event.currentTarget.contains($event.relatedTarget) && (pickerOpen = false)" @keydown.esc.stop="pickerOpen = false">
+                <input class="form-control" type="search" v-model="templateSearch" placeholder="Поиск по названию или дисциплине"
+                  @focus="pickerOpen = true" @click="pickerOpen = true" @input="pickerOpen = true"
+                  @keydown.enter.stop.prevent="matches.length && chooseTemplate(matches[0])" />
+                <div v-if="pickerOpen" class="template-options">
+                  <button type="button" v-for="t in matches" :key="t.id" @click="chooseTemplate(t)">{{ t.title }}<small>{{ t.discipline }}</small></button>
+                  <span v-if="!matches.length">Шаблоны не найдены</span>
+                </div>
+              </div>
+              <button v-if="form.template_id" type="button" class="btn btn-sm btn-outline-danger" @click="clearTemplate">
+                <IconTrash class="btn-icon" />
+                Убрать
+              </button>
+            </div>
+            <small class="d-block mt-1 text-muted" v-if="form.template_id">Выбран: {{ activeTemplates.find(t => t.id === form.template_id)?.title || ('№' + form.template_id) }}</small>
+          </div>
+
           <div class="form-group">
             <label>
               <IconEquipment class="label-icon" />
@@ -173,28 +196,6 @@
           
           <div class="form-group">
             <label>
-              <IconTemplates class="label-icon" />
-              Использовать шаблон
-            </label>
-            <div class="template-select-wrapper">
-              <select v-model="form.template_id" class="form-control" @change="loadTemplateEquipment">
-                <option :value="null">— Без шаблона —</option>
-                <option v-for="template in activeTemplates" :key="template.id" :value="template.id">
-                  {{ template.title }}
-                </option>
-              </select>
-              <button v-if="form.template_id" type="button" class="btn btn-sm btn-outline-danger" @click="clearTemplate">
-                <IconTrash class="btn-icon" />
-                Убрать
-              </button>
-            </div>
-            <small class="form-text text-muted">
-              {{ form.template_id ? 'Название и оборудование будет скопировано из шаблона' : 'Оборудование можно добавить вручную' }}
-            </small>
-          </div>
-
-          <div class="form-group">
-            <label>
               <IconAlert class="label-icon" />
               Статус
             </label>
@@ -219,6 +220,7 @@
 
 
 
+          </div>
           <div class="form-actions">
             <button type="button" class="btn btn-outline-secondary" @click="close">
               <IconClose class="btn-icon" />
@@ -231,7 +233,6 @@
             </button>
           </div>
         </form>
-      </div>
     </div>
   </Teleport>
 </template>
@@ -272,6 +273,8 @@ import {
 
 const props = defineProps({
   lessons: { type: Array, default: () => [] },
+  equipmentOptions: Array,
+  templateOptions: Array,
   visible: { type: Boolean, default: false },
   lesson: { type: Object, default: null },
   // ← ДОБАВЛЕНО: источник для дублирования (без id)
@@ -318,11 +321,11 @@ const form = ref({
 });
 
 const activeTemplates = computed(() => {
-  return templatesStore.items.filter(t => t.is_active === true);
+  return (props.templateOptions ?? templatesStore.items).filter(t => t.is_active === true);
 });
 
 const allEquipment = computed(() => {
-  return equipmentStore.allEquipment || [];
+  return props.equipmentOptions ?? equipmentStore.allEquipment;
 });
 
 const availableSpecialties = computed(() =>
@@ -398,9 +401,20 @@ const fillForm = (val) => {
   }
 };
 
+const templateSearch = ref('');
+const pickerOpen = ref(false);
+const matches = computed(() => activeTemplates.value.filter(t =>
+  [t.title,t.discipline,t.category].join(' ').toLowerCase().includes(templateSearch.value.trim().toLowerCase())));
+watch(() => props.visible, () => { templateSearch.value = ''; pickerOpen.value = false; });
+function chooseTemplate(t) {
+  form.value.template_id = t.id;
+  templateSearch.value = '';
+  pickerOpen.value = false;
+  loadTemplateEquipment();
+}
 const loadTemplateEquipment = () => {
   if (form.value.template_id) {
-    const template = templatesStore.getById(form.value.template_id);
+    const template = (props.templateOptions ?? templatesStore.items).find(item => String(item.id) === String(form.value.template_id));
     if (template) {
       if (!currentLesson.value) {
         form.value.title = template.title || '';
@@ -412,7 +426,6 @@ const loadTemplateEquipment = () => {
           try { equipList = JSON.parse(equipList); } catch { equipList = []; }
         }
         equipmentList.value = equipList.map(item => item.equipment_id);
-        toast.info(`Загружено ${equipList.length} единиц оборудования из шаблона "${template.title}"`);
       }
     }
   } else {
@@ -426,10 +439,10 @@ const clearTemplate = () => {
   if (!currentLesson.value) {
     form.value.title = '';
   }
-  toast.info('Шаблон удален');
 };
 
 const close = () => {
+
   toggleBodyScroll(false);
   emit('close');
 };
@@ -454,7 +467,7 @@ const submit = async () => {
 
   const invalidEquipment = [];
   for (const id of equipmentList.value) {
-    const eq = equipmentStore.getById(id);
+    const eq = (props.equipmentOptions ?? equipmentStore.allEquipment).find(item => item.id === Number(id));
     if (eq && (
       eq.working_status === 'Требует ремонта' ||
       eq.working_status === 'В ремонте' ||
@@ -540,27 +553,25 @@ watch(() => props.visible, (val) => {
     resetForm();
   }
 }, { immediate: false });
+defineExpose({ requestClose: close });
 
 const handleKeydown = (e) => {
   if (e.key === 'Escape' && props.visible) {
     close();
   }
-  if (e.key === 'Enter' && props.visible && e.target.tagName !== 'TEXTAREA' && e.target.id !== 'lesson-teacher') {
-    const formEl = e.target.closest('form');
-    if (formEl) {
-      e.preventDefault();
-      formEl.dispatchEvent(new Event('submit'));
-    }
-  }
 };
 
-onMounted(async () => {
-  await Promise.all([
-    templatesStore.fetchAll(),
-    equipmentStore.fetchAll()
+watch(() => props.visible, async visible => {
+  if (!visible) return;
+  await Promise.allSettled([
+    props.templateOptions ? null : templatesStore.fetchAll(),
+    props.equipmentOptions ? null : equipmentStore.fetchAll()
   ]);
+}, { immediate: true });
 
+onMounted(() => {
   document.addEventListener('keydown', handleKeydown);
+
 });
 
 onBeforeUnmount(() => {
@@ -570,6 +581,11 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.template-picker {flex:1;position:relative;min-width:0}
+.template-options {position:absolute;inset:100% 0 auto;z-index:50;max-height:220px;overflow:auto;padding:5px;background:white;border:1px solid var(--color-border);border-radius:8px;box-shadow:0 5px 14px #0001}
+.template-options button {width:100%;text-align:left;padding:7px;border:0;background:white;overflow-wrap:anywhere}
+.template-options button:hover,.template-options button:focus {background:var(--color-primary-light)}
+.template-options small {display:block;color:var(--color-text-secondary)}
 .drawer-overlay {
   position: fixed;
   top: 0;
@@ -594,6 +610,8 @@ onBeforeUnmount(() => {
   right: 0;
   width: 620px;
   height: 100vh;
+  height: 100dvh;
+  max-width: 100%;
   background: white;
   z-index: 9999;
   box-shadow: -4px 0 24px rgba(0, 0, 0, 0.15);
@@ -712,9 +730,9 @@ onBeforeUnmount(() => {
 }
 
 .form-control:focus {
-  border-color: #80bdff;
+  border-color: var(--color-primary-ring);
   outline: 0;
-  box-shadow: 0 0 0 0.2rem rgba(0, 123, 255, 0.25);
+  box-shadow: 0 0 0 0.2rem rgba(var(--color-primary-rgb), 0.25);
 }
 
 textarea.form-control {
@@ -735,6 +753,7 @@ textarea.form-control {
   align-items: center;
 }
 
+.template-select-wrapper button { min-height:39px; flex-shrink:0; }
 .template-select-wrapper .form-control {
   flex: 1;
 }
@@ -742,7 +761,7 @@ textarea.form-control {
 .info-icon {
   width: 14px;
   height: 14px;
-  stroke: #0d6efd;
+  stroke: var(--color-primary);
   display: inline-block;
   vertical-align: middle;
 }
@@ -809,12 +828,12 @@ textarea.form-control {
 }
 
 .btn-primary {
-  background: #0d6efd;
+  background: var(--color-primary);
   color: white;
 }
 
 .btn-primary:hover {
-  background: #0b5ed7;
+  background: var(--color-primary-dark);
 }
 
 .btn-primary:disabled {
@@ -855,7 +874,7 @@ textarea.form-control {
   }
 
   .template-select-wrapper {
-    flex-direction: column;
+    flex-direction: row;
   }
 }
 

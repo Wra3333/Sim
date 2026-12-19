@@ -7,29 +7,26 @@
 
     <td class="template-title-cell">
       <strong class="template-title">{{ template.title }}</strong>
-      <span v-if="template.description" class="template-desc">
-        {{ template.description }}
-      </span>
+      <button v-if="template.description" type="button" class="template-desc"
+        :class="{ 'full-description': descriptionExpanded }" :aria-expanded="descriptionExpanded"
+        @click.stop="descriptionExpanded = !descriptionExpanded">{{ template.description }}</button>
     <div v-if="Array.isArray(template.tags) && template.tags.length" class="template-meta-tags">
       <span v-for="tag in template.tags" :key="tag" class="template-meta-tag">#{{ tag }}</span>
     </div>
     </td>
 
-    <td class="discipline-cell">{{ template.discipline || '—' }}</td>
+    <td class="discipline-cell"><small v-if="template.category" class="d-block text-muted">{{ template.category }}</small>{{ template.discipline || '—' }}</td>
 
     <td class="equipment-cell">
-      <div class="equipment-preview">
-        <span 
-          v-for="(item, index) in equipmentPreview" 
-          :key="index"
-          class="equipment-tag"
-          :class="{ 'equipment-tag-broken': isPreviewBroken(index) }"
-        >
-          {{ item }}
-        </span>
-        <button type="button" v-if="equipmentCount > 3" class="equipment-tag more" @click.stop="expanded = !expanded">{{ expanded ? 'Свернуть' : 'Показать все (' + equipmentCount + ')' }}</button>
-        <span v-if="equipmentCount === 0" class="no-equipment">—</span>
-      </div>
+      <details v-if="equipmentCount" @click.stop>
+        <summary>{{ equipmentCount }} ед.</summary>
+        <ul class="template-equipment-list">
+          <li v-for="(item, index) in equipmentPreview" :key="index">
+            <router-link :to="{ path: '/equipment', query: { equipment_details: equipmentList[index].equipment_id } }">{{ item }}</router-link>
+          </li>
+        </ul>
+      </details>
+      <span v-else>—</span>
     </td>
 
     <td class="status-cell">
@@ -42,23 +39,10 @@
 
     <td class="actions-cell" @click.stop>
       <div class="table-actions">
-        <button
-          v-if="authStore.hasRole('admin', 'methodist', 'lab_assistant')"
-          class="btn btn-sm btn-outline-primary"
-          @click="$emit('edit', template)"
-          title="Редактировать"
-        >
-          <IconEdit class="btn-icon" />
-        </button>
-
-        <button
-          v-if="authStore.hasRole('admin', 'methodist', 'lab_assistant')"
-          class="btn btn-sm btn-outline-danger"
-          @click="$emit('delete', template.id)"
-          title="Удалить"
-        >
-          <IconTrash class="btn-icon" />
-        </button>
+        <template v-if="authStore.hasRole('admin', 'methodist', 'lab_assistant')">
+          <button type="button" @click="$emit('edit', template)" class="btn btn-sm btn-outline-secondary" title="Редактировать" aria-label="Редактировать"><IconEdit class="btn-icon" /></button>
+          <button type="button" @click="$emit('delete', template.id)" class="btn btn-sm btn-outline-danger" title="Удалить" aria-label="Удалить"><IconTrash class="btn-icon" /></button>
+        </template>
       </div>
     </td>
   </tr>
@@ -81,7 +65,7 @@ const authStore = useAuthStore();
 // ============================================
 //  PROPS
 // ============================================
-const expanded = ref(false);
+const descriptionExpanded = ref(false);
 const props = defineProps({
   template: {
     type: Object,
@@ -133,7 +117,7 @@ const isEquipmentProblematic = (eq) => {
 };
 
 const equipmentPreview = computed(() => {
-  return (expanded.value ? equipmentList.value : equipmentList.value.slice(0, 3)).map(item => {
+  return equipmentList.value.map(item => {
     const eq = props.allEquipment.find(e => e.id === item.equipment_id);
     if (!eq) return 'Оборудование #' + item.equipment_id;
 
@@ -143,16 +127,12 @@ const equipmentPreview = computed(() => {
   });
 });
 
-const isPreviewBroken = (index) => {
-  const item = equipmentList.value[index];
-  if (!item) return false;
-  const eq = props.allEquipment.find(e => e.id === item.equipment_id);
-  if (!eq) return false;
-  return isEquipmentProblematic(eq);
-};
 </script>
 
 <style scoped>
+.table-actions { flex-wrap:wrap; }
+.table-actions button[aria-label] { width:30px; height:30px; padding:5px; display:inline-flex; align-items:center;justify-content:center; }
+@media(max-width:768px){.table-actions button[aria-label]{width:38px;height:38px}}
 /* ============================================
    СТРОКА
    ============================================ */
@@ -162,7 +142,7 @@ const isPreviewBroken = (index) => {
 }
 
 .template-card-row:hover {
-  background: #f0f7ff;
+  background: var(--color-primary-bg);
 }
 
 /* ============================================
@@ -232,8 +212,8 @@ const isPreviewBroken = (index) => {
 
 .equipment-tag {
   display: inline-block;
-  background: #e8f0fe;
-  color: #1a73e8;
+  background: var(--color-primary-light);
+  color: var(--color-primary);
   padding: 2px 8px;
   border-radius: 10px;
   font-size: 11px;
@@ -348,12 +328,12 @@ const isPreviewBroken = (index) => {
 
 .btn-outline-primary {
   background: transparent;
-  color: #0d6efd;
-  border: 1px solid #0d6efd;
+  color: var(--color-primary);
+  border: 1px solid var(--color-primary);
 }
 
 .btn-outline-primary:hover {
-  background: #0d6efd;
+  background: var(--color-primary);
   color: white;
 }
 
@@ -429,5 +409,21 @@ const isPreviewBroken = (index) => {
 }
 
 .template-meta-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; min-width: 0; }
-.template-meta-tag { background: #e5eff8; color: #004b76; border-radius: 4px; padding: 2px 6px; font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; max-width: 100%; }
+.template-meta-tag { background: var(--color-primary-light); color: var(--color-primary-dark); border-radius: 4px; padding: 2px 6px; font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; max-width: 100%; }
+.equipment-tag.more {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  padding: 0 4px;
+  border: 1px solid var(--color-border);
+  font-size: 15px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.template-title-cell .template-desc { border: 0; padding: 0; background: transparent; text-align: left;
+  white-space: normal; cursor: pointer; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.template-title-cell .full-description { display: block; }
+.template-equipment-list { max-width: 246px; margin: 6px 0; padding-inline-start: 16px; }
+.equipment-cell summary { cursor: pointer; }
 </style>

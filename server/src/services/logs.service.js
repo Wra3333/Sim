@@ -49,7 +49,6 @@ module.exports = {
     list: {
       roles: ['admin'],
       params: {
-        scope: { type: 'enum', values: ['all'], optional: true },
         user_id: { type: 'number', integer: true, positive: true, optional: true, convert: true },
         action: { type: 'string', optional: true },
         entity: { type: 'string', optional: true },
@@ -87,7 +86,7 @@ module.exports = {
         const { count, rows } = await Log.findAndCountAll({
           where,
           order: [['created_at', 'DESC'], ['id', 'DESC']],
-          ...(ctx.params.scope === 'all' ? {} : { limit, offset })
+          limit, offset
         });
 
         const [users, pairs] = await Promise.all([

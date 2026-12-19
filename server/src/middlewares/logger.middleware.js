@@ -4,7 +4,7 @@ const { User } = require('../models');
 const { actions } = require('../services/audit-actions');
 const fields = ['name', 'title', 'inventory_number', 'inventory_name', 'role', 'is_active',
   'working_status', 'write_off_status', 'status', 'date', 'start_time', 'end_time',
-  'students_count', 'discipline', 'module', 'quantity', 'price', 'is_archived', 'year_of_release', 'resolution_status', 'resolution_date', 'template_id'];
+  'students_count', 'discipline', 'category', 'module', 'quantity', 'price', 'is_archived', 'year_of_release', 'resolution_status', 'resolution_date', 'template_id'];
 
 function captureChanges(ctx, record, data) {
   ctx.auditChanges = {};
@@ -51,6 +51,7 @@ module.exports = {
           if (operation === 'lessons.update' && ctx.params.status === 'Отменено') operation = 'lessons.cancel';
           if (operation === 'lessons.update' && ctx.params.status === 'Проведено') operation = 'lessons.complete';
           const details = { success, duration: (Date.now() - started) + ' мс' };
+          if (operation === 'worktime.exportReport' && success) Object.assign(details, ctx.reportInfo);
           if (Number.isSafeInteger(Number(ctx.params?.file_id))) details.file_id = Number(ctx.params.file_id);
           if (success && ctx.auditChanges) details.changes = ctx.auditChanges;
           for (const key of ['archivedCount', 'updated', 'skipped', 'count']) {

@@ -74,7 +74,6 @@
 import { lessonTeacherOptions } from '../../composables/lessonTeachers';
 import { computed } from 'vue';
 import { storeToRefs } from 'pinia';
-import { useLessonsStore } from '../../stores';
 import { useUiStore } from '../../stores/ui.store';
 import { EDUCATION_LEVELS } from '../../constants/education';
 import { IconFilter, IconReset } from '../icons';
@@ -82,10 +81,10 @@ import { IconFilter, IconReset } from '../icons';
 // ============================================
 //  STORE
 // ============================================
-const lessonsStore = useLessonsStore();
 const uiStore = useUiStore();
 
-const { items: lessonsItems } = storeToRefs(lessonsStore);
+const props = defineProps({ lessons: { type: Array, default: () => [] } });
+const lessonsItems = computed(() => props.lessons);
 const { filters } = storeToRefs(uiStore);
 
 // ============================================
@@ -243,9 +242,9 @@ const resetFilters = () => {
 }
 
 .sidebar-filter-group .form-control-sm:focus {
-  border-color: #80bdff;
+  border-color: var(--color-primary-ring);
   outline: 0;
-  box-shadow: 0 0 0 0.2rem rgba(0, 123, 255, 0.25);
+  box-shadow: 0 0 0 0.2rem rgba(var(--color-primary-rgb), 0.25);
 }
 
 .btn-reset {

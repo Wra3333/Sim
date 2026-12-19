@@ -132,7 +132,8 @@ export const useEquipmentStore = defineStore('equipment', {
       try {
         await equipmentApi.delete(id);
         // Обновляем список
-        await this.fetchAll();
+        const item = this.allEquipment.find(eq => eq.id === id);
+        if (item) item.is_archived = true;
         this.lastFetched = Date.now();
         // ✅ Синхронизация между вкладками
         tabSync.broadcast('equipment:deleted', { id });
@@ -146,7 +147,8 @@ export const useEquipmentStore = defineStore('equipment', {
     async restore(id) {
       try {
         await equipmentApi.restore(id);
-        await this.fetchAll();
+        const item = this.allEquipment.find(eq => eq.id === id);
+        if (item) item.is_archived = false;
         this.lastFetched = Date.now();
         // ✅ Синхронизация между вкладками
         tabSync.broadcast('equipment:restored', { id });

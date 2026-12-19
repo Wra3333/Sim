@@ -1,13 +1,13 @@
 <template>
   <Teleport to="body">
     <div v-if="visible" class="modal-overlay" @click.self="close">
-      <div class="modal modal-lg">
+      <div class="history-dialog" role="dialog" aria-modal="true" aria-labelledby="history-heading">
         <div class="modal-header">
-          <h3>
+          <h3 id="history-heading">
             <IconHistory class="header-icon" />
             История поломок
           </h3>
-          <button class="btn-close" @click="close">×</button>
+          <button class="btn-close" aria-label="Закрыть" @click="close">×</button>
         </div>
 
         <div class="modal-body">
@@ -130,6 +130,7 @@ const getStatusClass = (status) => {
   if (!status) return 'badge-secondary';
   const classes = {
     'Исправен': 'badge-success',
+    'Частично неисправен': 'badge-warning',
     'В ремонте': 'badge-warning',
     'Требует ремонта': 'badge-danger'
   };
@@ -178,29 +179,31 @@ const close = () => {
   z-index: 9999;
 }
 
-.modal {
-  background: white;
-  border-radius: 16px;
-  width: 700px;
+.history-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(700px, 94vw);
   max-height: 90vh;
+  max-height: 90dvh;
+  overflow: hidden;
+  border-radius: 12px;
+  background: white;
+  box-shadow: 0 20px 60px #0003;
+}
+.modal-body {
+  min-height: 0;
   overflow-y: auto;
-  padding: 24px;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
-  margin: 20px;
-  display: block;
-  position: relative;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding: 16px 20px;
 }
-
-.modal-lg {
-  max-width: 700px;
-}
+.modal-header, .form-actions { flex: none; }
 
 .modal-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 16px;
-  padding-bottom: 12px;
+  padding: 12px 20px;
   border-bottom: 1px solid #e9ecef;
 }
 
@@ -235,6 +238,7 @@ const close = () => {
 }
 
 .equipment-info h4 {
+  font-size: 18px;
   margin: 0 0 8px 0;
   color: #1a1a2e;
   display: flex;
@@ -294,8 +298,7 @@ const close = () => {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  max-height: 400px;
-  overflow-y: auto;
+
 }
 
 .history-item {
@@ -319,7 +322,7 @@ const close = () => {
 
 .history-id {
   font-weight: 600;
-  color: #0d6efd;
+  color: var(--color-primary);
   font-size: 14px;
   display: flex;
   align-items: center;
@@ -329,7 +332,7 @@ const close = () => {
 .history-id .id-icon {
   width: 14px;
   height: 14px;
-  stroke: #0d6efd;
+  stroke: var(--color-primary);
 }
 
 .history-status {
@@ -397,7 +400,7 @@ const close = () => {
 
 .empty-state {
   text-align: center;
-  padding: 40px;
+  padding: 18px 4px;
   color: #6c757d;
   font-size: 16px;
   display: flex;
@@ -438,8 +441,8 @@ const close = () => {
   display: flex;
   justify-content: flex-end;
   gap: 10px;
-  margin-top: 20px;
-  padding-top: 16px;
+  margin: 0;
+  padding: 12px 20px;
   border-top: 1px solid #e9ecef;
 }
 

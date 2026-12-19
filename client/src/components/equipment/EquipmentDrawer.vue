@@ -6,7 +6,7 @@
       @click="close"
     ></div>
 
-    <div class="drawer" :class="{ 'drawer-open': open }">
+    <div class="drawer managed-form-drawer" :class="{ 'drawer-open': open }">
       <div class="drawer-header">
         <h3>
           <IconEdit v-if="currentEquipment" class="header-icon" />
@@ -16,8 +16,9 @@
         <button class="btn-close" @click="close">×</button>
       </div>
 
-      <div class="drawer-body">
-        <form @submit.prevent="submit" ref="formRef">
+      <form class="drawer-form" @submit.prevent="submit">
+        <div class="drawer-body">
+          <h4 class="form-section-heading">Основная информация</h4>
           <!-- Инвентарные номера -->
           <div class="form-row">
             <div class="form-group">
@@ -33,15 +34,17 @@
           <!-- Фото -->
           <div class="form-group">
             <label>Фото</label>
-            <input type="file" accept="image/*" class="form-control" @change="handleFileUpload" />
-            <div v-if="form.photo && !isFileUpload" class="current-photo">
-              <span class="label">Текущее фото:</span>
-              <button type="button" class="btn-delete-photo" @click="deletePhoto">×</button>
-              <img :src="currentPhotoUrl" alt="Текущее фото" />
-            </div>
-            <div v-if="previewUrl" class="preview-photo">
-              <span class="label">Новое фото:</span>
-              <img :src="previewUrl" alt="Новое фото" />
+            <label class="photo-drop" @dragover.prevent @drop.prevent="handleFileUpload">
+              <span>Выберите или перетащите фото · до 12 файлов по 5 МБ</span>
+              <input type="file" multiple accept="image/jpeg,image/png,image/gif,image/webp" :disabled="submitting" class="form-control" @change="handleFileUpload" />
+            </label>
+            <p v-if="photoError" class="field-error" role="alert">{{ photoError }}</p>
+            <div v-if="photos.length" class="thumbnails">
+              <div v-for="(photo,index) in photos" :key="photo.url" class="photo-frame">
+                <img :src="photo.url" :alt="'Фото ' + (index+1)">
+                <button type="button" :disabled="submitting" class="btn-delete-photo" :aria-label="'Удалить фото ' + (index+1)" @click="removePhoto(index)">×</button>
+                <small>{{ index === 0 ? 'Обложка' : 'Фото ' + (index+1) }}</small>
+              </div>
             </div>
           </div>
 
@@ -50,6 +53,12 @@
             <input v-model="form.name" class="form-control" required />
           </div>
 
+          <div class="form-group">
+            <label>Описание</label>
+            <textarea v-model="form.description" class="form-control" rows="3"></textarea>
+          </div>
+
+          <h4 class="form-section-heading">Сведения о закупке</h4>
           <div class="form-row">
             <div class="form-group">
               <label>Год закупки</label>
@@ -62,15 +71,11 @@
           </div>
 
           <div class="form-group">
-            <label>Описание</label>
-            <textarea v-model="form.description" class="form-control" rows="3"></textarea>
-          </div>
-
-          <div class="form-group">
             <label>Основание закупки</label>
             <input v-model="form.purchase_basis" class="form-control" placeholder="номер договора..." />
           </div>
 
+          <h4 class="form-section-heading">Состояние и учёт</h4>
           <div class="form-row">
             <div class="form-group">
               <label>Состояние</label>
@@ -96,7 +101,7 @@
             <label>Теги</label>
             <TagManager 
               v-model="form.tags" 
-              :all-tags="allExistingTags"
+              :all-tags="allTags"
               placeholder="Введите тег и нажмите Enter..."
             />
           </div>
@@ -141,6 +146,7 @@
             </div>
           </div>
 
+          </div>
           <div class="form-actions">
             <button type="button" class="btn btn-outline-secondary" @click="close">Отмена</button>
             <button type="submit" class="btn btn-primary" :disabled="submitting">
@@ -150,14 +156,12 @@
             </button>
           </div>
         </form>
-      </div>
     </div>
   </Teleport>
 </template>
 
 <script setup>
 import { ref, watch, computed, onBeforeUnmount } from 'vue';
-import { storeToRefs } from 'pinia';
 import { useEquipmentStore } from '../../stores';
 import { equipmentApi } from '../../api';
 import { getPhotoUrl } from '../../config';
@@ -172,6 +176,7 @@ import {
 } from '../icons';
 
 const props = defineProps({
+  allTags: { type: Array, default: () => [] },
   open: { type: Boolean, default: false },
   equipment: { type: Object, default: null }
 });
@@ -179,9 +184,8 @@ const emit = defineEmits(['close', 'save', 'update:equipment']);
 
 const store = useEquipmentStore();
 const toast = useToastStore();
-const { items } = storeToRefs(store);
 
-const formRef = ref(null);
+
 const submitting = ref(false);
 
 const currentEquipment = ref(null);
@@ -206,29 +210,17 @@ const form = ref({
 });
 
 const isAccordionOpen = ref(false);
-const previewUrl = ref('');
-const selectedFile = ref(null);
-const isFileUpload = ref(false);
-
+const photos = ref([]);
+const photoError = ref('');
 const equipmentId = computed(() => currentEquipment.value?.id || null);
-
-const currentPhotoUrl = computed(() =>
-  form.value.photo ? getPhotoUrl(form.value.photo) : null
-);
-
-const allExistingTags = computed(() => {
-  const tags = new Set();
-  items.value.forEach(item => {
-    if (item.tags && Array.isArray(item.tags)) {
-      item.tags.forEach(tag => {
-        if (tag && tag.trim()) {
-          tags.add(tag.trim());
-        }
-      });
-    }
-  });
-  return Array.from(tags).sort();
-});
+function removePhoto(i) {
+  const [item] = photos.value.splice(i,1)
+  if (item.file) URL.revokeObjectURL(item.url)
+}
+function clearPhotos() {
+  while (photos.value.length) removePhoto(0)
+  photoError.value = ''
+}
 
 const toggleBodyScroll = (disable) => {
   if (disable) {
@@ -257,9 +249,7 @@ const resetForm = () => {
     tags: [],
     additional_files: []
   };
-  previewUrl.value = '';
-  selectedFile.value = null;
-  isFileUpload.value = false;
+  clearPhotos();
   isAccordionOpen.value = false;
 };
 
@@ -269,55 +259,27 @@ const fillForm = (val) => {
     tags: val.tags || [],
     additional_files: val.additional_files || []
   };
-  previewUrl.value = '';
-  selectedFile.value = null;
-  isFileUpload.value = false;
+  clearPhotos();
+  photos.value = [val.photo,...(val.extra_photos || [])].filter(Boolean).map(name => ({name,url:getPhotoUrl(name)}))
 };
 
 const updateFiles = (files) => {
   form.value.additional_files = files;
 };
 
-const handleFileUpload = (event) => {
-  const file = event.target.files[0];
-  if (!file) return;
-
-  if (!file.type.startsWith('image/')) {
-    toast.warning('Пожалуйста, выберите изображение');
-    return;
-  }
-
-  if (file.size > 5 * 1024 * 1024) {
-    toast.error('Файл слишком большой (максимум 5MB)');
-    return;
-  }
-
-  selectedFile.value = file;
-  isFileUpload.value = true;
-
-  const reader = new FileReader();
-  reader.onload = (e) => {
-    previewUrl.value = e.target.result;
-  };
-  reader.readAsDataURL(file);
-};
-
-const deletePhoto = async () => {
-  if (!currentEquipment.value?.id) return;
-  if (!form.value.photo) return;
-
-  try {
-    await equipmentApi.deletePhoto(currentEquipment.value.id);
-    form.value.photo = null;
-    await store.fetchAll();
-    toast.success('Фото удалено');
-    emit('save');
-  } catch (error) {
-    toast.error(error?.response?.data?.message || "Ошибка удаления фото");
-  }
+const handleFileUpload = event => {
+  if (submitting.value) return
+  const files = Array.from(event.dataTransfer?.files || event.target.files || [])
+  if (!event.dataTransfer) event.target.value = ''
+  photoError.value = ''
+  if (files.length + photos.value.length > 12) return photoError.value = 'Максимум 12 фотографий'
+  if (files.some(f=>!['image/jpeg','image/png','image/gif','image/webp'].includes(f.type) || f.size > 5*1024*1024))
+    return photoError.value = 'Выберите JPEG, PNG, GIF или WebP до 5 МБ на файл'
+  photos.value.push(...files.map(file=>({file,url:URL.createObjectURL(file)})))
 };
 
 const close = () => {
+
   toggleBodyScroll(false);
   emit('close');
 };
@@ -329,6 +291,8 @@ const submit = async () => {
     submitting.value = true;
 
     const data = { ...form.value };
+    delete data.photo;
+    delete data.extra_photos;
 
     const nullableFields = ['price', 'country', 'manufacturer', 'original_name', 'realism_class', 'year_of_release'];
     nullableFields.forEach(key => {
@@ -338,26 +302,35 @@ const submit = async () => {
     if (!data.tags || data.tags.length === 0) data.tags = [];
     if (!data.additional_files || data.additional_files.length === 0) data.additional_files = [];
 
-    let equipmentId = currentEquipment.value?.id;
+    let equipmentId = currentEquipment.value?.id || form.value.id;
 
     if (equipmentId) {
       await store.update(equipmentId, data);
-      toast.success('Оборудование обновлено');
+
     } else {
       const newEquipment = await store.create(data);
       equipmentId = newEquipment.id;
       form.value.id = equipmentId;
-      toast.success('Оборудование создано');
+
     }
 
-    if (selectedFile.value && equipmentId) {
-      const formData = new FormData();
-      formData.append('photo', selectedFile.value);
-      await equipmentApi.uploadPhoto(equipmentId, formData);
-      toast.success('Фото загружено');
+    const kept = photos.value.filter(p=>!p.file).map(p=>p.name)
+    const added = photos.value.filter(p=>p.file)
+    const before = [form.value.photo,...(form.value.extra_photos || [])].filter(Boolean)
+    if (added.length || kept.length !== before.length) {
+      const formData = new FormData()
+      formData.append('keep', JSON.stringify(kept))
+      added.forEach(p=>formData.append('photo',p.file))
+      try {
+        await equipmentApi.uploadPhoto(equipmentId,formData)
+      } catch (err) {
+        photoError.value = 'Данные сохранены, фото не обновлены. ' + (err.response?.data?.error || 'Повторите сохранение.')
+        toast.error(photoError.value)
+        return
+      }
     }
-
-    await store.fetchAll();
+    toast.success('Оборудование сохранено')
+    store.lastFetched = null;
     emit('save');
   } catch (error) {
     console.error('Ошибка сохранения:', error);
@@ -367,62 +340,10 @@ const submit = async () => {
   }
 };
 
-let enterPressCount = 0;
-let enterTimer = null;
-let isClosing = false;
-
-const handleKeydown = (e) => {
-  if (e.key !== 'Enter' || !props.open) return;
-  if (e.target.tagName === 'TEXTAREA') return;
-  if (e.target.tagName === 'BUTTON') return;
-
-  e.preventDefault();
-
-  enterPressCount++;
-
-  if (enterPressCount >= 2) {
-    enterPressCount = 0;
-    if (enterTimer) {
-      clearTimeout(enterTimer);
-      enterTimer = null;
-    }
-
-    if (!isClosing) {
-      isClosing = true;
-      close();
-      setTimeout(() => {
-        isClosing = false;
-      }, 500);
-    }
-    return;
-  }
-
-  if (enterTimer) {
-    clearTimeout(enterTimer);
-  }
-  enterTimer = setTimeout(() => {
-    if (enterPressCount === 1) {
-      if (formRef.value) {
-        formRef.value.dispatchEvent(new Event('submit'));
-      }
-    }
-    enterPressCount = 0;
-    enterTimer = null;
-  }, 300);
-};
-
 watch(() => props.open, (val) => {
   toggleBodyScroll(val);
 
-  if (!val) {
-    enterPressCount = 0;
-    if (enterTimer) {
-      clearTimeout(enterTimer);
-      enterTimer = null;
-    }
-    isClosing = false;
-    return;
-  }
+  if (!val) return clearPhotos();
 
   currentEquipment.value = props.equipment ?? null;
 
@@ -432,17 +353,12 @@ watch(() => props.open, (val) => {
     resetForm();
   }
 }, { immediate: false });
+defineExpose({ requestClose: close });
 
 onBeforeUnmount(() => {
-  document.removeEventListener('keydown', handleKeydown);
+  clearPhotos();
   toggleBodyScroll(false);
-  if (enterTimer) {
-    clearTimeout(enterTimer);
-    enterTimer = null;
-  }
 });
-
-document.addEventListener('keydown', handleKeydown);
 </script>
 
 <style scoped>
@@ -470,6 +386,8 @@ document.addEventListener('keydown', handleKeydown);
   right: 0;
   width: 620px;
   height: 100vh;
+  height: 100dvh;
+  max-width: 100%;
   background: white;
   z-index: 9999;
   box-shadow: -4px 0 24px rgba(0, 0, 0, 0.15);
@@ -579,9 +497,9 @@ document.addEventListener('keydown', handleKeydown);
 }
 
 .form-control:focus {
-  border-color: #80bdff;
+  border-color: var(--color-primary-ring);
   outline: 0;
-  box-shadow: 0 0 0 0.2rem rgba(0, 123, 255, 0.25);
+  box-shadow: 0 0 0 0.2rem rgba(var(--color-primary-rgb), 0.25);
 }
 
 textarea.form-control {
@@ -590,37 +508,15 @@ textarea.form-control {
   font-family: inherit;
 }
 
-.current-photo {
-  position: relative;
-  margin-top: 8px;
-  display: inline-block;
-}
-
-.current-photo img,
-.preview-photo img {
-  max-width: 100%;
-  max-height: 150px;
-  border-radius: 8px;
-  border: 1px solid #ddd;
-  object-fit: contain;
-}
-
-.current-photo .label,
-.preview-photo .label {
-  font-size: 12px;
-  color: #888;
-  display: block;
-  margin-bottom: 4px;
-}
-
-.preview-photo {
-  margin-top: 8px;
-}
-
+.thumbnails {display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px;margin-top:10px}
+.photo-frame {position:relative;text-align:center}
+.photo-frame img {width:100%;height:90px;object-fit:contain;background:#f6f8fa;border-radius:8px}
 .btn-delete-photo {
   position: absolute;
-  top: -8px;
-  right: -8px;
+  padding:0;
+  top: 5px;
+  right: 5px;
+  box-shadow:0 0 0 2px white;
   background: #dc3545;
   color: white;
   border: none;
@@ -672,9 +568,9 @@ textarea.form-control {
 
 .alert-info {
   padding: 10px 14px;
-  background: #cfe2ff;
+  background: var(--color-primary-light);
   border-radius: 6px;
-  color: #084298;
+  color: var(--color-primary-dark);
   font-size: 14px;
   display: flex;
   align-items: center;
@@ -723,12 +619,12 @@ textarea.form-control {
 }
 
 .btn-primary {
-  background: #0d6efd;
+  background: var(--color-primary);
   color: white;
 }
 
 .btn-primary:hover {
-  background: #0b5ed7;
+  background: var(--color-primary-dark);
 }
 
 .btn-primary:disabled {
@@ -782,4 +678,7 @@ textarea.form-control {
     justify-content: center;
   }
 }
+
+.photo-drop { display: grid; gap: 8px; padding: 12px; border: 1px dashed var(--color-outline); border-radius: 8px; }
+.field-error { color: var(--color-danger); font-size: 12px; margin: 6px 0 0; }
 </style>

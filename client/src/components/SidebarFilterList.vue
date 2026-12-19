@@ -106,9 +106,9 @@ defineEmits(['select']);
 }
 
 .filter-item.active {
-  background: #e7f1ff;
-  border-color: #0d6efd;
-  color: #0d6efd;
+  background: var(--color-primary-light);
+  border-color: var(--color-primary);
+  color: var(--color-primary);
 }
 
 .filter-item .filter-name {
@@ -128,7 +128,7 @@ defineEmits(['select']);
 }
 
 .filter-item.active .filter-count {
-  background: #0d6efd;
+  background: var(--color-primary);
   color: white;
 }
 

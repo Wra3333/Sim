@@ -32,8 +32,6 @@
           <div class="problem-item-meta">
             <IconBook class="meta-icon" />
             <span>{{ template.discipline }}</span>
-            <IconFolder class="meta-icon" />
-            <span>{{ template.module || 'Без модуля' }}</span>
           </div>
           <span class="status-badge" :class="template.is_active ? 'status-active' : 'status-inactive'">
             <IconCheck v-if="template.is_active" class="status-icon" />
@@ -44,7 +42,7 @@
 
         <div class="problem-item-equipment">
           <span 
-            v-for="item in template.equipment_list" 
+            v-for="item in template.equipment_list.filter(entry => isEquipmentProblematic(entry.equipment_id))"
             :key="item.equipment_id"
             class="equipment-tag"
             :class="getEquipmentStatusClass(item.equipment_id)"
@@ -80,7 +78,6 @@ import {
   IconEye,
   IconEyeOff,
   IconBook,
-  IconFolder,
   IconEquipment,
   IconCheck,
   IconClose,
@@ -100,7 +97,7 @@ const showProblemTemplates = ref(true);
 const getEquipmentStatus = (id) => {
   const eq = props.equipmentList.find(e => e.id === id);
   if (!eq) return 'Неизвестно';
-  if (eq.write_off_status === 'Списан') return 'Списан';
+  if (['На списание', 'Списан'].includes(eq.write_off_status)) return eq.write_off_status;
   return eq.working_status;
 };
 
@@ -116,6 +113,7 @@ const getEquipmentStatusClass = (id) => {
     'Частично неисправен': 'status-ok',
     'В ремонте': 'status-warning',
     'Требует ремонта': 'status-danger',
+    'На списание': 'status-warning',
     'Списан': 'status-danger'
   };
   return classes[status] || '';
@@ -425,7 +423,7 @@ const problemTemplates = computed(() => {
   align-items: center;
   gap: 4px;
   padding: 4px 14px;
-  background: #0077c8;
+  background: var(--color-primary);
   color: white;
   border: none;
   border-radius: 6px;
@@ -436,7 +434,7 @@ const problemTemplates = computed(() => {
 }
 
 .btn-fix:hover {
-  background: #00447c;
+  background: var(--color-primary-dark);
 }
 
 .btn-fix .btn-icon {

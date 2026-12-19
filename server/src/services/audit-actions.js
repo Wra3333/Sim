@@ -1,4 +1,6 @@
 const actions = {
+  "worktime.exportReport": "Выгрузка отчёта",
+  "backups.import": "Загрузка резервной копии",
   "backups.download": "Скачивание копии из истории",
   "backups.remove": "Удаление резервной копии",
   "backups.restore": "Восстановление базы из резервной копии",

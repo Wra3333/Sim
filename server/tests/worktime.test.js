@@ -3,6 +3,32 @@ const { invoke } = require('./setup');
 const { WorkTime, Equipment, Lesson } = require('../src/models');
 const worktimeService = require('../src/services/worktime.service');
 
+describe('equipment analytics pagination', () => {
+  it('keeps unique lesson and person-hour totals across equipment pages', async () => {
+    const lesson = await Lesson.create({
+      title: 'Pagination analytics fixture', date: '2026-10-01',
+      start_time: '09:00:00', end_time: '10:30:00', students_count: 4, status: 'Проведено'
+    });
+    const equipment = await Equipment.bulkCreate([1, 2].map(number => ({
+      inventory_number: 'ANALYTICS-' + number, inventory_name: 'Fixture ' + number, name: 'Fixture ' + number
+    })));
+    await WorkTime.bulkCreate(equipment.map(item => ({
+      equipment_id: item.id, lesson_id: lesson.id, start_time: '2026-10-01T09:00:00Z',
+      end_time: '2026-10-01T10:30:00Z', total_hours: 1.5
+    })));
+    const params = { equipmentIds: equipment.map(item => item.id), limit: 1, metricSort: 'hours' };
+    const first = await invoke(worktimeService.actions.analytics, { params });
+    const second = await invoke(worktimeService.actions.analytics, { params: { ...params, page: 2, summary: false } });
+    expect(first.total).toBe(2);
+    expect(first.lessonCount).toBe(1);
+    expect(first.personHours).toBe(6);
+    expect(first.items).toHaveLength(1);
+    expect(second.items).toHaveLength(1);
+    expect(first.items[0].id).not.toBe(second.items[0].id);
+    expect(second).not.toHaveProperty('personHours');
+  });
+});
+
 describe('WorkTime Service Tests', () => {
   let testEquipmentId;
   let testLessonId;

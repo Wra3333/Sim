@@ -31,6 +31,15 @@ module.exports = {
 
     routes: [
       {
+        path: '/api/backups/import',
+        authentication: true,
+        authorization: true,
+        bodyParsers: false,
+        whitelist: ['backups.import'],
+        aliases: { 'POST /': 'stream:backups.import' },
+        onBeforeCall(ctx, route, req) { Object.assign(ctx.meta, requestInfo(req)); }
+      },
+      {
         path: '/api/health',
         authentication: false,
         aliases: { 'GET /': 'api-gateway.health' }
@@ -112,6 +121,7 @@ module.exports = {
           // EQUIPMENT
           // ============================================
           'GET /equipment': 'equipment.list',
+          'POST /equipment/query': 'equipment.query',
           'GET /equipment/:id': 'equipment.get',
           'POST /equipment': 'equipment.create',
           'PUT /equipment/:id': 'equipment.update',
@@ -145,6 +155,8 @@ module.exports = {
           // TEMPLATES
           // ============================================
           'GET /templates': 'templates.list',
+          'GET /templates/options': 'templates.options',
+          'GET /templates/attention': 'templates.attention',
           'GET /templates/:id': 'templates.get',
           'POST /templates': 'templates.create',
           'PUT /templates/:id': 'templates.update',
@@ -155,6 +167,8 @@ module.exports = {
           // LESSONS
           // ============================================
           'GET /lessons': 'lessons.list',
+          'GET /lessons/options': 'lessons.options',
+          'GET /lessons/attention': 'lessons.attention',
           'GET /lessons/:id': 'lessons.get',
           'POST /lessons': 'lessons.create',
           'PUT /lessons/:id': 'lessons.update',
@@ -166,6 +180,9 @@ module.exports = {
           // WORKTIME
           // ============================================
           'GET /worktime': 'worktime.list',
+          'GET /worktime/dashboard': 'worktime.dashboard',
+          'POST /reports': 'worktime.exportReport',
+          'POST /worktime/analytics': 'worktime.analytics',
           'GET /worktime/equipment/:equipmentId': 'worktime.getByEquipment',
           'GET /worktime/report': 'worktime.report',
           'GET /worktime/summary/:equipmentId': 'worktime.summary',

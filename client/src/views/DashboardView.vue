@@ -16,103 +16,47 @@
           </h2>
         </div>
 
-        <!-- Кнопка «Обновить» — только desktop -->
-        <div v-if="!isMobile" class="toolbar-right">
+
+        <div class="toolbar-right">
           <button
             class="btn btn-outline-secondary btn-sm btn-mobile-icon"
-            @click="loadData"
+            aria-label="Обновить" @click="loadData"
             title="Обновить"
           >
             <IconRefresh class="btn-icon" />
-            <span class="btn-text">Обновить</span>
+            <span v-if="!isMobile" class="btn-text">Обновить</span>
           </button>
+          <button class="btn btn-outline-secondary settings-toggle" type="button" title="Настроить панели"
+            aria-label="Настроить панели" :aria-expanded="settingsOpen" aria-controls="dashboard-settings"
+            @click="settingsOpen = !settingsOpen">⋯</button>
         </div>
       </div>
 
       <!-- ========================================== -->
       <!-- СТАТИСТИКА -->
       <!-- ========================================== -->
-      <div class="stats-grid">
-        <div class="stat-card" @click="goTo('/equipment')">
-          <div class="stat-icon"><IconEquipment /></div>
-          <div class="stat-info">
-            <div class="stat-value">{{ stats.equipment }}</div>
-            <div class="stat-label">Оборудование</div>
-            <div class="stat-detail">
-              <span class="detail-badge ok">{{ stats.equipmentOk }} исправных</span>
-              <span class="detail-badge warn">{{ stats.equipmentWarn }} остальных</span>
+      <DashboardGrid :technician="authStore.isTechnician" :settings-open="settingsOpen" :role-name="roleNames[authStore.role]" :widgets="widgets" :user-id="authStore.user.id" :key="authStore.user.id">
+        <template v-for="item in summaries" :key="item.id" #[item.id]>
+          <router-link class="metric-link" :to="item.path">
+            <span class="stat-icon"><component :is="item.icon" /></span>
+            <div class="stat-info">
+              <div class="stat-value">{{ item.value ?? '—' }}</div>
+              <div class="stat-label">{{ item.title }}</div>
             </div>
-            <div class="equipment-health">
-              <div class="equipment-health-label">
-                <span>Общая исправность</span>
-                <strong>{{ stats.equipmentHealth.toLocaleString('ru-RU') }}%</strong>
-              </div>
-              <div class="equipment-health-track" role="progressbar" aria-label="Общая исправность оборудования" :aria-valuenow="stats.equipmentHealth" aria-valuemin="0" aria-valuemax="100">
-                <div class="equipment-health-fill" :style="{ width: stats.equipmentHealth + '%' }"></div>
-              </div>
-            </div>
-          </div>
-          <IconChevronRight class="stat-arrow" />
-        </div>
-
-        <div class="stat-card" @click="goTo('/repairs')">
-          <div class="stat-icon"><IconRepairs /></div>
-          <div class="stat-info">
-            <div class="stat-value">{{ stats.repairsActive }}</div>
-            <div class="stat-label">Активные заявки</div>
-            <div class="stat-detail">
-              <span class="detail-badge resolved">{{ stats.repairsResolved }} устранено</span>
-              <span class="detail-badge active">{{ stats.repairs }} всего</span>
-            </div>
-          </div>
-          <IconChevronRight class="stat-arrow" />
-        </div>
-
-        <div class="stat-card" @click="goTo('/lessons')">
-          <div class="stat-icon"><IconLessons /></div>
-          <div class="stat-info">
-            <div class="stat-value">{{ stats.lessonsCompleted }}</div>
-            <div class="stat-label">Проведено занятий</div>
-            <div class="stat-detail">
-              <span class="detail-badge planned">{{ stats.lessonsPlanned }} запланировано</span>
-              <span class="detail-badge completed">{{ stats.lessonsToday }} сегодня</span>
-            </div>
-          </div>
-          <IconChevronRight class="stat-arrow" />
-        </div>
-
-        <div class="stat-card" @click="goTo('/templates')">
-          <div class="stat-icon"><IconTemplates /></div>
-          <div class="stat-info">
-            <div class="stat-value">{{ stats.templatesActive }}</div>
-            <div class="stat-label">Активные шаблоны</div>
-            <div class="stat-detail">
-              <span class="detail-badge used">{{ stats.templateEquipment }} ед. оборудования</span>
-              <span class="detail-badge students">{{ stats.templates }} всего</span>
-            </div>
-          </div>
-          <IconChevronRight class="stat-arrow" />
-        </div>
-      </div>
-
-      <!-- ========================================== -->
-      <!-- ДВЕ КОЛОНКИ: ЗАЯВКИ + ЗАНЯТИЯ -->
-      <!-- ========================================== -->
-      <div class="two-columns">
-        <!-- ЛЕВАЯ КОЛОНКА: ЗАЯВКИ -->
-        <div class="column">
-          <div class="recent">
+            <IconChevronRight class="stat-arrow" />
+          </router-link>
+        </template>
+        <template #repairs><div class="panel-content requests-panel">
             <div class="section-header">
               <h3>
                 <IconAlert class="h-icon" />
                 Активные заявки
               </h3>
               <router-link to="/repairs" class="section-link">
-                Все заявки →
+                Все заявки ({{ stats.repairsActive }}) →
               </router-link>
             </div>
 
-            <button v-if="stats.repairsActive > 5" class="btn btn-outline-primary btn-sm" @click="activeRepairsExpanded = !activeRepairsExpanded">{{ activeRepairsExpanded ? 'Свернуть' : 'Показать все (' + stats.repairsActive + ')' }}</button>
             <div v-if="activeRepairs.length === 0" class="empty-state">
               <IconCheck class="empty-icon" />
               <span>Нет активных заявок</span>
@@ -140,53 +84,8 @@
                 <span class="text-muted">{{ formatTime(repair.created_at) }}</span>
               </div>
             </div>
-          </div>
-
-          <div class="recent" style="margin-top: 16px;">
-            <div class="section-header">
-              <h3>
-                <IconCheck class="h-icon" />
-                Устранённые заявки
-              </h3>
-              <router-link to="/repairs" class="section-link">
-                Все заявки →
-              </router-link>
-            </div>
-
-            <button v-if="stats.repairsResolved > 5" class="btn btn-outline-primary btn-sm" @click="resolvedRepairsExpanded = !resolvedRepairsExpanded">{{ resolvedRepairsExpanded ? 'Свернуть' : 'Показать все (' + stats.repairsResolved + ')' }}</button>
-            <div v-if="resolvedRepairs.length === 0" class="empty-state">
-              <IconList class="empty-icon" />
-              <span>Нет устранённых заявок</span>
-            </div>
-
-            <div v-else class="recent-list">
-              <div
-                v-for="repair in resolvedRepairs"
-                :key="repair.id"
-                class="recent-item"
-              >
-                <span class="badge badge-success">
-                  <IconCheck class="badge-icon" />
-                </span>
-                <div class="item-content">
-                  <span class="item-title">{{ repair.equipment?.name || 'Оборудование' }}</span>
-                  <span class="item-desc">{{ repair.nature_of_malfunction?.slice(0, 40) }}...</span>
-                  <span class="item-meta">
-                    <IconUser class="meta-icon" />
-                    {{ repair.resolved_by || '—' }}
-                    <IconCalendar class="meta-icon" />
-                    {{ formatDate(repair.resolution_date) }}
-                  </span>
-                </div>
-                <span class="text-muted">{{ formatTime(repair.resolution_date) }}</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- ПРАВАЯ КОЛОНКА: ЗАНЯТИЯ -->
-        <div class="column">
-          <div class="recent">
+          </div></template>
+        <template #upcoming><div class="panel-content upcoming-panel">
             <div class="section-header">
               <h3>
                 <IconLessons class="h-icon" />
@@ -207,7 +106,7 @@
               <div
                 v-for="lesson in upcomingLessons"
                 :key="lesson.id"
-                class="recent-item quick-lesson"
+                class="recent-item quick-lesson" v-swipe="canManageLessons && busyLesson === null && {left:['Провести', () => changeLesson(lesson,true)], right:['Отменить', () => changeLesson(lesson,false)]}"
               >
                 <span class="badge badge-lesson" :class="isOverdue(lesson) ? 'badge-warning' : getStatusClass(lesson.status)">
                   {{ isOverdue(lesson) ? 'Просрочено' : lesson.status }}
@@ -224,9 +123,9 @@
                     {{ formatDate(lesson.date) }}
                     <IconClock class="meta-icon" />
                     {{ String(lesson.start_time || '').slice(0, 5) }}–{{ String(lesson.end_time || '').slice(0, 5) }}
-                    <span v-if="lesson.equipment_list?.length" class="equipment-count">
+                    <span v-if="lesson.equipmentCount" class="equipment-count">
                       <IconEquipment class="meta-icon" />
-                      {{ lesson.equipment_list.length }} ед.
+                      {{ lesson.equipmentCount }} ед.
                     </span>
                   </span>
                 </div>
@@ -237,12 +136,64 @@
               </div>
               </div>
               <div class="upcoming-footer">
-                <span>Всего запланировано: {{ upcomingLessons.length }}</span>
+                <span>Всего запланировано: {{ stats.lessonsPlanned }}</span>
               </div>
             </template>
-          </div>
-        </div>
-      </div>
+          </div></template>
+        <template #health><section class="panel-content dashboard-activity">
+            <h3>Состояние оборудования</h3>
+            <div class="health-content">
+              <div class="health-ring" :style="{ '--healthy': stats.equipmentHealth + '%' }"
+                role="img" :aria-label="'Исправно ' + stats.equipmentHealth + '%'">
+                <strong>{{ (stats.equipmentHealth || 0).toLocaleString('ru-RU') }}%</strong>
+              </div>
+              <div>
+                <p><strong>{{ stats.equipmentOk }}</strong> исправных</p>
+                <details><summary>{{ stats.equipmentWarn }} в остальных состояниях</summary>
+                  <ul><li v-for="[label, count] in otherStates" :key="label">{{ label }} · {{ count }}</li></ul>
+                </details>
+              </div>
+            </div>
+          </section></template>
+        <template #totals><section class="activity-summary">
+            <h3>Учебная деятельность</h3>
+            <dl class="dashboard-totals">
+              <div><dt>Проведено</dt><dd>{{ stats.lessonsCompleted }}</dd></div>
+              <div><dt>Запланировано</dt><dd>{{ stats.lessonsPlanned }}</dd></div>
+              <div><dt>Человеко-часы</dt><dd>{{ personHours }}</dd></div>
+            </dl>
+          </section></template>
+        <template #metrics>
+          <section class="activity-summary">
+            <h3><router-link to="/analytics">Аналитика</router-link> · Проведённые занятия</h3>
+            <dl class="dashboard-totals">
+              <div><dt>Длительность, ч</dt><dd>{{ stats.hours?.toLocaleString('ru-RU',{maximumFractionDigits:1}) ?? '—' }}</dd></div>
+              <div><dt>Участий</dt><dd>{{ stats.participants?.toLocaleString('ru-RU') ?? '—' }}</dd></div>
+              <div><dt>Чел.-ч на занятие</dt><dd>{{ stats.lessonsCompleted ? (dashboard.personHours / stats.lessonsCompleted).toLocaleString('ru-RU',{maximumFractionDigits:1}) : '—' }}</dd></div>
+            </dl>
+          </section>
+        </template>
+        <template #device><DeviceSummary /></template>
+        <template #reports>
+          <section class="activity-summary report-panel">
+            <h3>Отчёты · Word и Excel</h3>
+            <div class="d-flex flex-wrap gap-2">
+              <ReportButton v-for="(label,kind) in reportTypes" :key="kind" :kind="kind" :kind-label="label" :filters="{}">{{ label }}</ReportButton>
+            </div>
+            <div v-if="canExcel" class="d-flex flex-wrap gap-2 align-items-center mt-2">
+              <strong class="small">Оборудование</strong>
+              <input hidden type="file" accept=".xlsx,.xls" ref="fileInput" @change="handleImportExcel">
+              <button class="btn btn-sm btn-outline-secondary" @click="fileInput.click()">Импорт Excel</button>
+              <button class="btn btn-sm btn-outline-secondary" @click="exportModalOpen = true">Экспорт Excel</button>
+            </div>
+          </section>
+        </template>
+        <template #notifications><AttentionPanel default-open /></template>
+      </DashboardGrid>
+      <Teleport to="body">
+        <ExportModal v-if="canExcel && exportModalOpen" :fields="exportFields" :labels="exportFieldLabels"
+          @close="closeExportModal" @export="handleExportExcel" />
+      </Teleport>
     </template>
     <ConfirmModal v-model:visible="show" :title="config.title" :message="config.message"
       :confirm-text="config.confirmText" :cancel-text="config.cancelText"
@@ -251,13 +202,22 @@
 </template>
 
 <script setup>
+import { vSwipe } from '../composables/swipe'
+import AttentionPanel from '../components/AttentionPanel.vue';
+import DeviceSummary from '../components/dashboard/DeviceSummary.vue';
+import ExportModal from '../components/equipment/ExportModal.vue';
+import { useEquipmentExcel } from '../composables/useEquipmentExcel';
+import ReportButton from '../components/ReportButton.vue';
+import DashboardGrid from '../components/dashboard/DashboardGrid.vue';
+import api from '../api';
+import { IconAnalytics, IconLogs, IconUsers, IconRestore } from '../components/icons';
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import { useAuthStore } from '../stores/auth.store';
 import { useConfirm } from '../composables/useConfirm';
 import ConfirmModal from '../components/ConfirmModal.vue';
 import { useRouter } from 'vue-router';
-import { storeToRefs } from 'pinia';
-import { useEquipmentStore, useRepairsStore, useLessonsStore, useTemplatesStore } from '../stores';
+import { useLessonsStore } from '../stores';
+import { lessonsApi, workTimeApi } from '../api';
 import { useFormatters } from '../composables/useFormatters';
 import { useStatusClasses } from '../composables/useStatusClasses';
 import { useToastStore } from '../stores/toastStore';
@@ -290,16 +250,9 @@ const goTo = (path) => {
 // ============================================
 // STORE
 // ============================================
-const equipmentStore = useEquipmentStore();
-const repairsStore = useRepairsStore();
 const lessonsStore = useLessonsStore();
-const templatesStore = useTemplatesStore();
 const toast = useToastStore();
 
-const { allEquipment: equipmentItems } = storeToRefs(equipmentStore);
-const { items: repairsItems } = storeToRefs(repairsStore);
-const { items: lessonsItems } = storeToRefs(lessonsStore);
-const { items: templatesItems } = storeToRefs(templatesStore);
 
 // ============================================
 // КОМПОЗАБЛЫ
@@ -315,6 +268,7 @@ const loading = ref(true);
 // ============================================
 // MOBILE (≤ 1275px)
 // ============================================
+const settingsOpen = ref(false);
 const isMobile = ref(false);
 let mediaQuery = null;
 
@@ -335,59 +289,53 @@ onBeforeUnmount(() => {
 // ============================================
 // СТАТИСТИКА
 // ============================================
-const stats = computed(() => {
-  // Весь справочник, включая архив. Исправные списанные устройства не считаем исправными.
-  const equipment = equipmentItems.value || [];
-  const equipmentOk = equipment.filter(e => e.working_status === 'Исправен' && e.write_off_status !== 'Списан').length;
-  const equipmentWarn = equipment.length - equipmentOk;
-  const equipmentHealth = equipment.length ? Math.round(equipmentOk / equipment.length * 1000) / 10 : 0;
-  const repairs = repairsItems.value || [];
-  const lessons = lessonsItems.value || [];
-  const templates = templatesItems.value || [];
-  const activeTemplates = templates.filter(t => t.is_active === true);
-  const localDate = new Date(now.value);
-  const today = `${localDate.getFullYear()}-${String(localDate.getMonth() + 1).padStart(2, '0')}-${String(localDate.getDate()).padStart(2, '0')}`;
-
-  return {
-    equipment: equipment.length,
-    equipmentOk,
-    equipmentWarn,
-    equipmentHealth,
-
-    repairs: repairs.length,
-    repairsResolved: repairs.filter(r => r.is_resolved).length,
-    repairsActive: repairs.filter(r => !r.is_resolved).length,
-
-    lessons: lessons.length,
-    lessonsPlanned: lessons.filter(l => l.status === 'Запланировано').length,
-    lessonsCompleted: lessons.filter(l => l.status === 'Проведено').length,
-    lessonsCancelled: lessons.filter(l => l.status === 'Отменено').length,
-
-    lessonsToday: lessons.filter(l => String(l.date || '').slice(0, 10) === today && l.status !== 'Отменено').length,
-    templates: templates.length,
-    templatesActive: activeTemplates.length,
-    templateEquipment: new Set(activeTemplates.flatMap(t => Array.isArray(t.equipment_list) ? t.equipment_list : [])
-      .filter(e => e?.equipment_id != null).map(e => String(e.equipment_id))).size
-  };
-});
-
-const activeRepairsExpanded = ref(false);
-const activeRepairs = computed(() =>
-  repairsItems.value
-    .filter(r => !r.is_resolved)
-    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
-    .slice(0, activeRepairsExpanded.value ? undefined : 5)
-);
-
-const resolvedRepairsExpanded = ref(false);
-const resolvedRepairs = computed(() =>
-  repairsItems.value
-    .filter(r => r.is_resolved)
-    .sort((a, b) => new Date(b.resolution_date) - new Date(a.resolution_date))
-    .slice(0, resolvedRepairsExpanded.value ? undefined : 5)
-);
-
+const dashboard = ref({ stats: {}, otherStates: [], personHours: 0, activeRepairs: [], upcoming: [] });
+const stats = computed(() => dashboard.value.stats);
+const otherStates = computed(() => dashboard.value.otherStates);
+const personHours = computed(() => dashboard.value.personHours.toLocaleString('ru-RU', { maximumFractionDigits: 2 }));
+const activeRepairs = computed(() => dashboard.value.activeRepairs);
+const upcomingLessons = computed(() => dashboard.value.upcoming);
 const authStore = useAuthStore();
+const backupCount = ref(null);
+const summaries = computed(() => [
+  {id:'equipment',title:'Оборудование',path:'/equipment',icon:IconEquipment,value:stats.value.equipment},
+  {id:'requests',title:'Активные заявки',path:'/repairs',icon:IconRepairs,value:stats.value.repairsActive},
+  {id:'lessons',title:'Проведено занятий',path:'/lessons',icon:IconLessons,value:stats.value.lessonsCompleted},
+  {id:'templates',title:'Активные шаблоны',path:'/templates',icon:IconTemplates,value:stats.value.templatesActive},
+  {id:'analytics',title:'Аналитика · чел.-ч',path:'/analytics',icon:IconAnalytics,value:personHours.value},
+  ...(authStore.isAdmin ? [
+    {id:'logs',title:'Записи журнала',path:'/logs',icon:IconLogs,value:stats.value.logs},
+    {id:'backups',title:'Резервные копии',path:'/backups',icon:IconRestore,value:backupCount.value},
+    {id:'users',title:'Пользователи',path:'/users',icon:IconUsers,value:stats.value.users}
+  ] : [])
+]);
+const reportTypes = { analytics:'Аналитика', lessons:'Занятия', templates:'Шаблоны', repairs:'Неисправности' };
+const canExcel = computed(() => authStore.hasRole('admin','methodist','technician'));
+const { fileInput, exportModalOpen, exportFields, exportFieldLabels, handleImportExcel, closeExportModal, handleExportExcel } = useEquipmentExcel(() => loadData());
+const roleNames = {admin:'Администратор', methodist:'Методист', technician:'Техник', lab_assistant:'Лаборант'};
+const widgets = computed(() => {
+  const technician = authStore.isTechnician;
+  const order = ['notifications', technician ? 'repairs' : 'upcoming',
+    'requests', 'lessons', 'templates', 'equipment', 'health', 'reports', 'totals', 'device'];
+  if (!technician) order.push('repairs');
+  return [
+  {id:'device',title:'Аналитика оборудования',height:5,mobileHeight:6},
+  ...summaries.value.map(({id,title}) => ({id,title,small:true})),
+  {id:'repairs',title:'Список заявок',height:Math.max(3, 1 + Math.ceil(activeRepairs.value.length * 1.25))},
+  {id:'upcoming',title:'Ближайшие занятия',height:Math.max(3, 1 + Math.ceil(upcomingLessons.value.length * 1.3))},
+  {id:'health',title:'Состояние оборудования',height:3,mobileHeight:4},
+  {id:'totals',title:'Учебная деятельность',height:2,minHeight:2,mobileHeight:3},
+  {id:'metrics',title:'Сводка аналитики',height:2,minHeight:2,mobileHeight:3},
+  {id:'reports',title:'Отчёты',height:canExcel.value ? 3 : 2,minHeight:2,mobileHeight:canExcel.value ? 4 : 3},
+  {id:'notifications',title:'Уведомления',height:3}
+  ].map(item => ({
+    ...item,
+    hiddenByDefault: !order.includes(item.id)
+  })).sort((a,b) => orderRank(a) - orderRank(b));
+  function orderRank(item) {
+    return item.hiddenByDefault ? order.length : order.indexOf(item.id);
+  }
+});
 const canManageLessons = computed(() => authStore.hasRole('admin', 'methodist', 'lab_assistant'));
 const { show, config, confirm, onConfirm, onCancel } = useConfirm();
 const busyLesson = ref(null);
@@ -403,16 +351,6 @@ const lessonTime = (lesson, field = 'start_time') => {
   return Number.isFinite(timestamp) ? timestamp : Infinity;
 };
 const isOverdue = lesson => lessonTime(lesson, 'end_time') < now.value;
-const upcomingLessons = computed(() => lessonsItems.value
-  .filter(l => l.status === 'Запланировано')
-  .sort((a, b) => {
-    const overdueA = isOverdue(a), overdueB = isOverdue(b);
-    if (overdueA !== overdueB) return overdueA ? -1 : 1;
-    // Просроченные: ближайшие к текущему времени; будущие: по возрастанию.
-    return overdueA ? lessonTime(b) - lessonTime(a) : lessonTime(a) - lessonTime(b);
-  })
-  );
-
 const changeLesson = async (lesson, complete) => {
   if (!canManageLessons.value || busyLesson.value !== null || lesson.status !== 'Запланировано') return;
   busyLesson.value = lesson.id;
@@ -424,8 +362,7 @@ const changeLesson = async (lesson, complete) => {
       confirmVariant: complete ? 'success' : 'danger'
     });
     if (!confirmed) return;
-    await lessonsStore.fetchAll();
-    const current = lessonsItems.value.find(l => String(l.id) === String(lesson.id));
+    const { data: current } = await lessonsApi.getById(lesson.id);
     if (!current || current.status !== 'Запланировано') {
       toast.warning('Статус занятия уже изменился.');
       return;
@@ -447,12 +384,15 @@ const changeLesson = async (lesson, complete) => {
 const loadData = async () => {
   loading.value = true;
   try {
-    await Promise.all([
-      equipmentStore.fetchAll(),
-      repairsStore.fetchAll(),
-      lessonsStore.fetchAll(),
-      templatesStore.fetchAll()
-    ]);
+    const current = new Date();
+    const day = [current.getFullYear(), String(current.getMonth() + 1).padStart(2, '0'),
+      String(current.getDate()).padStart(2, '0')].join('-');
+    const { data } = await workTimeApi.dashboard({ day, time: current.toTimeString().slice(0, 8) });
+    dashboard.value = data;
+    if (authStore.isAdmin) {
+      backupCount.value = await api.get('/backups', {params:{page:1,limit:1}})
+        .then(r=>r.data.total).catch(()=>null);
+    }
   } catch (error) {
     console.error('Error loading dashboard:', error);
     toast.error(error?.response?.data?.message || 'Ошибка загрузки данных');
@@ -461,7 +401,11 @@ const loadData = async () => {
   }
 };
 
-onMounted(loadData);
+onMounted(() => {
+  window.addEventListener('paged-list-refresh', loadData);
+  loadData();
+});
+onBeforeUnmount(() => window.removeEventListener('paged-list-refresh', loadData));
 </script>
 
 <style scoped>
@@ -501,7 +445,7 @@ onMounted(loadData);
 .toolbar-left h2 .title-icon {
   width: 24px;
   height: 24px;
-  stroke: #212529;
+  stroke: currentColor;
   flex-shrink: 0;
 }
 
@@ -565,7 +509,7 @@ onMounted(loadData);
   margin-bottom: 24px;
 }
 
-.stat-card {
+.metric-link {
   background: white;
   padding: 16px 20px;
   border-radius: 12px;
@@ -579,7 +523,7 @@ onMounted(loadData);
   position: relative;
 }
 
-.stat-card:hover {
+.metric-link:hover {
   transform: translateY(-2px);
   box-shadow: 0 4px 16px rgba(45, 125, 210, 0.10);
   border-color: #b8c8d8;
@@ -591,9 +535,9 @@ onMounted(loadData);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #4a6a8a;
+  color: var(--color-brand-icon);
   flex-shrink: 0;
-  background: #f0f4f8;
+  background: var(--color-primary-bg);
   border-radius: 10px;
 }
 
@@ -640,10 +584,10 @@ onMounted(loadData);
 .detail-badge.warn { background: #fee2e2; color: #991b1b; font-weight: 600; }
 .detail-badge.neutral { background: #e9edf2; color: #475569; }
 .detail-badge.active { background: #f0ece8; color: #8a6a3a; }
-.detail-badge.primary { background: #e8ecf8; color: #3a5a8a; }
-.detail-badge.planned { background: #e8ecf8; color: #3a5a8a; }
+.detail-badge.primary { background: var(--color-primary-bg); color: #3a5a8a; }
+.detail-badge.planned { background: var(--color-primary-bg); color: #3a5a8a; }
 .detail-badge.completed { background: #e8f0ea; color: #3a6a4a; }
-.detail-badge.used { background: #e8ecf8; color: #3a5a8a; }
+.detail-badge.used { background: var(--color-primary-bg); color: #3a5a8a; }
 .detail-badge.students { background: #f0f0f8; color: #5a5a8a; }
 
 .stat-arrow {
@@ -654,7 +598,7 @@ onMounted(loadData);
   opacity: 0.5;
 }
 
-.stat-card:hover .stat-arrow {
+.metric-link:hover .stat-arrow {
   opacity: 0.8;
   stroke: #6a8aaa;
 }
@@ -677,7 +621,7 @@ onMounted(loadData);
 /* ==========================================
    КАРТОЧКИ
    ========================================== */
-.recent {
+.panel-content {
   background: white;
   padding: 16px 20px;
   border-radius: 12px;
@@ -692,7 +636,7 @@ onMounted(loadData);
   margin-bottom: 12px;
 }
 
-.recent h3 {
+.panel-content h3 {
   font-size: 15px;
   font-weight: 600;
   margin: 0;
@@ -702,21 +646,21 @@ onMounted(loadData);
   gap: 8px;
 }
 
-.recent h3 .h-icon {
+.panel-content h3 .h-icon {
   width: 18px;
   height: 18px;
-  stroke: #4a6a8a;
+  stroke: var(--color-brand-icon);
 }
 
 .section-link {
   font-size: 13px;
-  color: #4a7aaa !important;
+  color: var(--color-primary) !important;
   text-decoration: none;
   font-weight: 500;
 }
 
 .section-link:hover {
-  color: #3a5a8a !important;
+  color: var(--color-primary-dark) !important;
   text-decoration: underline;
 }
 
@@ -825,7 +769,7 @@ onMounted(loadData);
 .badge-warning { background: #f0ece8; color: #8a6a3a; }
 .badge-danger { background: #f0e8e8; color: #8a3a3a; }
 .badge-secondary { background: #f0f2f5; color: #6a7a8a; }
-.badge-primary { background: #e8ecf8; color: #3a5a8a; }
+.badge-primary { background: var(--color-primary-bg); color: #3a5a8a; }
 
 /* ==========================================
    ПУСТЫЕ СОСТОЯНИЯ
@@ -860,7 +804,7 @@ onMounted(loadData);
     grid-template-columns: 1fr;
   }
 
-  .stat-card {
+  .metric-link {
     padding: 14px 16px;
   }
 }
@@ -899,7 +843,7 @@ onMounted(loadData);
     margin-bottom: 16px;
   }
 
-  .stat-card {
+  .metric-link {
     flex-direction: row;
     align-items: center;
     padding: 12px 14px;
@@ -947,17 +891,17 @@ onMounted(loadData);
   }
 
   /* Карточки со списками */
-  .recent {
+  .panel-content {
     padding: 12px 14px;
     border-radius: 10px;
   }
 
-  .recent h3 {
+  .panel-content h3 {
     font-size: 13px;
     gap: 6px;
   }
 
-  .recent h3 .h-icon {
+  .panel-content h3 .h-icon {
     width: 14px;
     height: 14px;
   }
@@ -1063,7 +1007,7 @@ onMounted(loadData);
     gap: 8px;
   }
 
-  .stat-card {
+  .metric-link {
     padding: 10px 12px;
     gap: 8px;
   }
@@ -1097,7 +1041,7 @@ onMounted(loadData);
     height: 12px;
   }
 
-  .recent {
+  .panel-content {
     padding: 10px;
   }
 
@@ -1141,7 +1085,7 @@ onMounted(loadData);
     font-size: 16px;
   }
 
-  .stat-card {
+  .metric-link {
     padding: 8px 10px;
     gap: 10px;
   }
@@ -1164,7 +1108,7 @@ onMounted(loadData);
     font-size: 10.5px;
   }
 
-  .recent {
+  .panel-content {
     padding: 8px;
   }
 
@@ -1207,11 +1151,11 @@ onMounted(loadData);
 .quick-actions { display: flex; flex-direction: column; gap: 4px; margin: 0; }
 .quick-actions .btn { padding: 4px 9px; min-height: 26px; font-size: 11px; font-weight: 600; line-height: 1.3; border-radius: 5px; justify-content: center; gap: 5px; white-space: nowrap; }
 .quick-actions .quick-icon { width: 13px; height: 13px; flex-shrink: 0; stroke: currentColor; }
-.quick-actions .quick-complete { background: #007bba; color: #fff; border-color: #007bba; }
-.quick-actions .quick-complete:hover:not(:disabled) { background: #005f91; border-color: #005f91; }
-.quick-actions .quick-cancel { background: #fff; color: #007bba; border-color: #007bba; }
-.quick-actions .quick-cancel:hover:not(:disabled) { background: #e3eff9; color: #005f91; border-color: #005f91; }
-.quick-actions .btn:focus-visible { outline: 2px solid #007bba; outline-offset: 2px; }
+.quick-actions .quick-complete { background: var(--color-primary); color: #fff; border-color: var(--color-primary); }
+.quick-actions .quick-complete:hover:not(:disabled) { background: var(--color-primary-dark); border-color: var(--color-primary-dark); }
+.quick-actions .quick-cancel { background: #fff; color: var(--color-primary); border-color: var(--color-primary); }
+.quick-actions .quick-cancel:hover:not(:disabled) { background: #e3eff9; color: var(--color-primary-dark); border-color: var(--color-primary-dark); }
+.quick-actions .btn:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .quick-actions .btn:active:not(:disabled) { transform: translateY(1px); }
 .quick-actions .btn:disabled { opacity: .5; cursor: not-allowed; }
 .upcoming-footer { padding: 8px 4px 0; font-size: 12px; color: #6a7a8a; border-top: 1px solid #f0f2f5; }
@@ -1222,12 +1166,87 @@ onMounted(loadData);
   .quick-actions .btn { padding: 5px 8px; }
 }
 /* Общая исправность оборудования */
-.stat-card:first-child .detail-badge.ok { background: #e3eff9; color: #005580; }
-.stat-card:first-child .detail-badge.warn { background: #fff3cd; color: #856404; }
+.metric-link:first-child .detail-badge.ok { background: #e3eff9; color: var(--color-primary-dark); }
+.metric-link:first-child .detail-badge.warn { background: #fff3cd; color: #856404; }
 .equipment-health { margin-top: 7px; }
 .equipment-health-label { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; color: #64748b; margin-bottom: 4px; }
-.equipment-health-label strong { color: #005580; font-weight: 600; white-space: nowrap; }
+.equipment-health-label strong { color: var(--color-primary-dark); font-weight: 600; white-space: nowrap; }
 .equipment-health-track { height: 6px; background: #e5edf4; border-radius: 6px; overflow: hidden; }
-.equipment-health-fill { height: 100%; background: #007bba; border-radius: inherit; transition: width .25s ease; }
+.equipment-health-fill { height: 100%; background: var(--color-primary); border-radius: inherit; transition: width .25s ease; }
 @media (max-width: 1275px) { .equipment-health-label { font-size: 10px; } .equipment-health-track { height: 5px; } }
+
+.dashboard-activity { margin-top: 12px; }
+.dashboard-activity h3 { font-size: 16px; margin-bottom: 12px; }
+.health-content { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.health-content p { margin-bottom: 4px; }
+.health-content summary { cursor: pointer; }
+.health-ring { flex: 0 0 88px; width: 88px; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center;
+  background: conic-gradient(var(--color-success) var(--healthy), #eadcb9 0); }
+.health-ring strong { display: grid; place-items: center; width: 68px; aspect-ratio: 1; border-radius: 50%; background: white; }
+
+.activity-summary { padding: 0 14px; }
+.activity-summary h3 { font-size: 15px; margin: 0 0 5px; line-height: 20px; }
+.activity-summary .dashboard-totals { grid-template-columns: repeat(3,minmax(0,1fr)); line-height: 1.3; }
+@container (max-width: 375px) {
+  .activity-summary { padding: 0 8px; }
+  .activity-summary dt { font-size: 11px; overflow-wrap: anywhere; }
+  .activity-summary dd { font-size: 16px; }
+}
+.dashboard-totals { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); margin: 0; }
+.dashboard-totals dt { font-size: 12px; color: var(--color-text-secondary); }
+.dashboard-totals dd { font-size: 20px; margin: 0; font-weight: 650; }
+
+.dashboard .metric-link, .dashboard .panel-content, .dashboard :deep(.notices) {border:0;box-shadow:none;margin:0;padding:6px 14px 12px}
+.dashboard .metric-link {height:100%;text-decoration:none;color:inherit;gap:10px;min-height:0}
+.dashboard .metric-link:hover {background:var(--color-primary-light);transform:none}
+.dashboard .stat-value {font-size:clamp(18px,1.55vw,24px)}
+.dashboard .stat-label {white-space:normal;line-height:1.2}
+.dashboard .upcoming-panel {display:flex; flex-direction:column; height:100%; min-height:0}
+.dashboard .upcoming-scroll {max-height:none; min-height:0; flex:1; overflow-y:auto; padding:0}
+.dashboard .quick-lesson {padding:8px 0}
+.dashboard .quick-lesson .item-content {min-width:0}
+.dashboard .quick-lesson .badge-lesson {justify-self:start}
+@container (max-width: 520px) {
+  .dashboard .quick-lesson {grid-template-columns:minmax(0,1fr);gap:6px}
+  .dashboard .quick-actions {flex-direction:row;flex-wrap:wrap}
+  .dashboard .quick-actions .btn {flex:1;min-height:38px}
+}
+.dashboard .section-header {flex-wrap:wrap}
+
+.dashboard .toolbar {flex-flow:row nowrap;align-items:center;gap:6px}
+.dashboard .toolbar-right {display:flex;gap:6px;flex-shrink:0}
+.dashboard .toolbar-right button {min-width:36px;min-height:36px;padding:4px 9px}
+.settings-toggle {font-size:21px;line-height:1}
+.settings-toggle[aria-expanded=true] {background:#f9e9e7;color:#92221f}
+.report-panel :deep(button.btn) {padding:3px 8px;min-height:30px;height:auto;font-size:13px}
+@media(max-width:480px){.dashboard .toolbar-left h2 {font-size:17px}.dashboard .toolbar-left .title-icon {display:none}}
+
+.dashboard .requests-panel {display:flex;flex-direction:column;height:100%}
+.requests-panel .recent-list {min-height:0;overflow:auto}
+.dashboard .panel-content .empty-state {padding:6px;flex:1;display:flex;align-items:center;justify-content:center;gap:8px;text-align:center}
+.dashboard .panel-content .empty-icon {width:22px;height:22px;flex:none}
+.dashboard .recent-item {flex-shrink:0}
+.dashboard .item-content {min-width:0;overflow-wrap:anywhere}
+.dashboard .item-meta {flex-wrap:wrap}
+.dashboard .metric-link {border-radius:0;padding:0 12px 8px}
+.dashboard .metric-link:hover {box-shadow:none}
+.dashboard .stat-label {display:block;line-height:1.25}
+@container (max-width: 265px) {
+  .dashboard .metric-link {padding:0 8px 6px;gap:7px}
+  .dashboard .stat-icon {width:30px;height:30px}
+  .dashboard .stat-icon svg {width:18px;height:18px}
+  .dashboard .stat-arrow {display:none}
+  .dashboard .stat-value {font-size:18px}
+  .dashboard .stat-label {font-size:12px}
+}
+@container (max-width: 345px) {
+  .dashboard .dashboard-totals {grid-template-columns:1fr;gap:4px}
+  .dashboard-totals > div {display:flex;align-items:baseline;justify-content:space-between;gap:6px}
+  .dashboard .health-content {justify-content:center}
+}
+@container (max-width: 180px) {
+  .dashboard .metric-link {padding:0 6px 6px;text-align:center}
+  .dashboard .stat-icon {display:none}
+  .dashboard .stat-value {font-size:17px}
+}
 </style>

@@ -219,9 +219,9 @@ watch(() => props.modelValue, (val) => {
 }
 
 .input-with-suggestions .form-control:focus {
-  border-color: #80bdff;
+  border-color: var(--color-primary-ring);
   outline: 0;
-  box-shadow: 0 0 0 0.2rem rgba(0, 123, 255, 0.25);
+  box-shadow: 0 0 0 0.2rem rgba(var(--color-primary-rgb), 0.25);
 }
 
 /* ============================================
@@ -253,12 +253,12 @@ watch(() => props.modelValue, (val) => {
 
 .suggestion-item:hover,
 .suggestion-item.active {
-  background: #e7f1ff;
+  background: var(--color-primary-light);
 }
 
 .suggestion-text {
   font-size: 13px;
-  color: #1a73e8;
+  color: var(--color-primary);
 }
 
 .suggestion-count {
@@ -278,13 +278,13 @@ watch(() => props.modelValue, (val) => {
   border-radius: 4px;
   cursor: pointer;
   font-size: 14px;
-  background: #0d6efd;
+  background: var(--color-primary);
   color: white;
   white-space: nowrap;
 }
 
 .tag-input-wrapper .btn:hover:not(:disabled) {
-  background: #0b5ed7;
+  background: var(--color-primary-dark);
 }
 
 .tag-input-wrapper .btn:disabled {
@@ -312,8 +312,8 @@ watch(() => props.modelValue, (val) => {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  background: #e8f0fe;
-  color: #1a73e8;
+  background: var(--color-primary-light);
+  color: var(--color-primary);
   padding: 2px 10px;
   border-radius: 12px;
   font-size: 13px;
@@ -324,7 +324,7 @@ watch(() => props.modelValue, (val) => {
   border: none;
   cursor: pointer;
   font-size: 16px;
-  color: #1a73e8;
+  color: var(--color-primary);
   padding: 0 2px;
   line-height: 1;
   border-radius: 50%;

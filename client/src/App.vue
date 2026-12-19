@@ -25,7 +25,7 @@ onMounted(async () => {
 
 body {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  background: #f4f7fc;
+  background: var(--color-bg);
 }
 
 .btn-primary {

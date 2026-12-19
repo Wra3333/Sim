@@ -6,7 +6,7 @@
       class="equipment-group"
       :class="{ expanded: expandedIds.includes(equipment.id) }"
     >
-      <div class="equipment-header" @click="$emit('toggle-equipment', equipment.id)">
+      <div class="equipment-header" v-swipe="{left:[expandedIds.includes(equipment.id) ? 'Свернуть' : 'История занятий', () => $emit('toggle-equipment',equipment.id)]}" @click="$emit('toggle-equipment', equipment.id)">
         <div class="equipment-info">
           <div class="equipment-main">
             <h3 class="equipment-title">{{ equipment.name }}</h3>
@@ -32,7 +32,7 @@
             </span>
             <span class="meta-item">
               <IconLessons class="meta-icon" />
-              {{ getLessons(equipment.id).length }} занятий
+              {{ equipment.lessonCount }} занятий
             </span>
           </div>
         </div>
@@ -77,10 +77,10 @@
           <div class="detail-label">
             <IconLessons class="detail-icon" />
             Занятия с этим оборудованием
-            <span class="lessons-count">({{ getLessons(equipment.id).length }})</span>
+            <span class="lessons-count">({{ history[equipment.id]?.total ?? equipment.lessonCount }})</span>
           </div>
 
-          <div v-if="getLessons(equipment.id).length === 0" class="no-data">
+          <div v-if="history[equipment.id]?.total === 0" class="no-data">
             Нет занятий по выбранным фильтрам
           </div>
 
@@ -176,6 +176,11 @@
               </div>
             </div>
           </div>
+          <span v-if="history[equipment.id]?.loading" role="status">Загрузка занятий…</span>
+          <button v-else-if="history[equipment.id]?.failed || getLessons(equipment.id).length < history[equipment.id]?.total"
+            type="button" class="btn btn-outline-secondary btn-sm my-2" @click="$emit('load-history', equipment.id)">
+            {{ history[equipment.id].failed ? 'Повторить загрузку' : 'Загрузить ещё занятия' }}
+          </button>
         </div>
       </div>
     </div>
@@ -183,6 +188,7 @@
 </template>
 
 <script setup>
+import { vSwipe } from '../../composables/swipe'
 import { useFormatters } from '../../composables/useFormatters';
 import { useStatusClasses } from '../../composables/useStatusClasses';
 import {
@@ -200,13 +206,14 @@ const props = defineProps({
   items: { type: Array, default: () => [] },
   expandedIds: { type: Array, default: () => [] },
   expandedLessonIds: { type: Array, default: () => [] },
+  history: { type: Object, required: true },
   getLessons: { type: Function, required: true },
   getTotalHours: { type: Function, required: true },
   getTotalParticipants: { type: Function, required: true },
   getWorkTimeForLesson: { type: Function, required: true }
 });
 
-defineEmits(['toggle-equipment', 'toggle-lesson']);
+defineEmits(['toggle-equipment', 'toggle-lesson', 'load-history']);
 
 const { formatDate, formatTime, formatHours } = useFormatters();
 const { getStatusClass, getEquipmentStatusClass } = useStatusClasses();
@@ -272,8 +279,8 @@ const getCategoryClass = (type) => {
 }
 
 .equipment-group.expanded {
-  border-color: #0d6efd;
-  box-shadow: 0 4px 12px rgba(13, 110, 253, 0.12);
+  border-color: var(--color-primary);
+  box-shadow: 0 4px 12px rgba(var(--color-primary-rgb), 0.12);
 }
 
 .equipment-header {
@@ -467,7 +474,7 @@ const getCategoryClass = (type) => {
 }
 
 .lesson-item.lesson-expanded {
-  border-color: #0d6efd;
+  border-color: var(--color-primary);
 }
 
 .lesson-header {
@@ -534,7 +541,7 @@ const getCategoryClass = (type) => {
 }
 
 /* Классы уровней образования */
-.lesson-category.level-vo-spec    { background: #cfe2ff; color: #084298; }
+.lesson-category.level-vo-spec    { background: var(--color-primary-light); color: var(--color-primary-dark); }
 .lesson-category.level-vo-res     { background: #d1e7dd; color: #0f5132; }
 .lesson-category.level-asp        { background: #e2d9f3; color: #432874; }
 .lesson-category.level-pa         { background: #ffe5d0; color: #8a4b08; }
@@ -556,7 +563,7 @@ const getCategoryClass = (type) => {
 .lesson-hours {
   font-size: 13px;
   font-weight: 600;
-  color: #0d6efd;
+  color: var(--color-primary);
   display: flex;
   align-items: center;
   gap: 4px;

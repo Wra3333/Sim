@@ -105,6 +105,7 @@ export const authApi = {
 // ОБОРУДОВАНИЕ
 // ============================================
 export const equipmentApi = {
+  page: (query, signal) => api.post('/equipment/query', query, { signal }),
   getAll: (params) => api.get('/equipment', { params }),
   getById: (id) => api.get(`/equipment/${id}`),
   create: (data) => api.post('/equipment', data),
@@ -122,8 +123,8 @@ export const equipmentApi = {
   // ✅ То же самое
   importExcel: (formData) => api.post('/equipment/import-excel', formData),
 
-  exportExcel: (fields, equipmentIds = null) =>
-    api.post('/equipment/export-excel', { fields, equipmentIds }),
+  exportExcel: (fields, equipmentIds, filters) =>
+    api.post('/equipment/export-excel', { fields, equipmentIds, filters }),
 
   getTags: () => api.get('/equipment/tags'),
   updateTags: (id, tags) => api.put(`/equipment/${id}/tags`, { tags }),
@@ -137,7 +138,7 @@ export const equipmentApi = {
 // НЕИСПРАВНОСТИ
 // ============================================
 export const repairsApi = {
-  getAll: () => api.get('/repairs'),
+  getAll: (params) => api.get('/repairs', { params }),
   getByEquipment: (equipmentId) => api.get(`/repairs/equipment/${equipmentId}`),
   create: (data) => api.post('/repairs', data),
   update: (id, data) => api.put(`/repairs/${id}`, data),
@@ -150,7 +151,9 @@ export const repairsApi = {
 // ШАБЛОНЫ
 // ============================================
 export const templatesApi = {
-  getAll: () => api.get('/templates'),
+  options: () => api.get('/templates/options'),
+  attention: (countOnly) => api.get('/templates/attention', { params: { countOnly } }),
+  getAll: (params) => api.get('/templates', { params }),
   getById: (id) => api.get(`/templates/${id}`),
   create: (data) => api.post('/templates', data),
   update: (id, data) => api.put(`/templates/${id}`, data),
@@ -168,6 +171,8 @@ export const templatesApi = {
 // ЗАНЯТИЯ
 // ============================================
 export const lessonsApi = {
+  options: () => api.get('/lessons/options'),
+  attention: (kind, page = 1, countOnly) => api.get('/lessons/attention', { params: { kind, page, countOnly } }),
   getAll: (params) => api.get('/lessons', { params }),
   getById: (id) => api.get(`/lessons/${id}`),
   create: (data) => api.post('/lessons', data),
@@ -183,6 +188,8 @@ export const lessonsApi = {
 // ВРЕМЯ РАБОТЫ
 // ============================================
 export const workTimeApi = {
+  dashboard: params => api.get('/worktime/dashboard', { params }),
+  analytics: (params) => api.post('/worktime/analytics', params),
   getAll: () => api.get('/worktime'),
   getByEquipment: (equipmentId) => api.get(`/worktime/equipment/${equipmentId}`),
   getReport: (params) => api.get('/worktime/report', { params }),

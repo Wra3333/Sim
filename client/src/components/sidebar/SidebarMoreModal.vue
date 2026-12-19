@@ -42,6 +42,15 @@
             <span class="icon"><IconAnalytics /></span>
             <span>Аналитика</span>
           </router-link>
+        <router-link
+            to="/docs"
+            class="modal-item"
+            active-class="active"
+            @click="$emit('close')"
+          >
+            <span class="icon"><IconBook /></span>
+            <span>Документация</span>
+          </router-link>
 
           <router-link
             v-if="authStore.isAdmin"
@@ -79,7 +88,7 @@
 
         <div class="modal-user">
           <div class="modal-user-info">
-            <div class="modal-avatar"><IconUser /></div>
+            <button class="modal-avatar" type="button" aria-label="Изменить фото" @click="$emit('photo')"><img v-if="avatar" :src="avatar" alt="Фото профиля"><IconUser v-else /></button>
             <div class="modal-user-text">
               <div class="modal-name">{{ authStore.user?.name || 'Пользователь' }}</div>
               <div class="modal-role">{{ roleLabel }}</div>
@@ -106,6 +115,7 @@ import {
   IconDashboard,
   IconAnalytics,
   IconRepairs,
+  IconBook,
   IconLogs,
   IconUser,
   IconLogout,
@@ -113,10 +123,11 @@ import {
 } from '../icons';
 
 defineProps({
+  avatar: String,
   open: { type: Boolean, default: false },
   loggingOut: { type: Boolean, default: false }
 });
-defineEmits(['close', 'logout']);
+defineEmits(['close', 'logout', 'photo']);
 
 const authStore = useAuthStore();
 
@@ -177,7 +188,7 @@ const roleLabel = computed(() => {
     padding: 10px 16px 12px;
     font-size: 15px;
     font-weight: 700;
-    color: #0d47a1;
+    color: var(--color-primary-deep);
     border-bottom: 1px solid #eef2f7;
   }
 
@@ -216,7 +227,7 @@ const roleLabel = computed(() => {
     transition: background 0.15s;
   }
   .modal-item:hover { background: #f1f5f9; }
-  .modal-item.active { background: #e8f0fe; color: #0d47a1; }
+  .modal-item.active { background: var(--color-primary-light); color: var(--color-primary-deep); }
 
   .modal-item .icon {
     width: 22px;
@@ -224,7 +235,7 @@ const roleLabel = computed(() => {
     display: flex;
     align-items: center;
     justify-content: center;
-    color: #1565c0;
+    color: var(--color-brand-icon);
     flex-shrink: 0;
   }
   .modal-item .icon :deep(svg) { stroke: currentColor; width: 20px; height: 20px; }
@@ -243,13 +254,13 @@ const roleLabel = computed(() => {
     width: 40px;
     height: 40px;
     border-radius: 50%;
-    background: #e8f0fe;
-    color: #1565c0;
+    background: var(--color-primary-light);
+    color: var(--color-primary-strong);
     display: flex;
     align-items: center;
     justify-content: center;
   }
-  .modal-avatar :deep(svg) { stroke: #1565c0; width: 20px; height: 20px; }
+  .modal-avatar :deep(svg) { stroke: var(--color-primary-strong); width: 20px; height: 20px; }
 
   .modal-name { font-size: 14px; font-weight: 600; color: #1e293b; }
   .modal-role { font-size: 12px; color: #64748b; margin-top: 2px; }
@@ -282,4 +293,6 @@ const roleLabel = computed(() => {
     transform: scale(0.92);
   }
 }
+.modal-user-info .modal-avatar {width:54px;height:54px;overflow:hidden;padding:0;border:0}
+.modal-avatar img {width:100%;height:100%;object-fit:cover}
 </style>

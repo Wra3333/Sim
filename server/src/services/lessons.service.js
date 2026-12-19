@@ -1,6 +1,6 @@
 const { captureChanges } = require('../middlewares/logger.middleware');
 const { Lesson, Template, WorkTime, Equipment } = require('../models');
-const { Op } = require('sequelize');
+const { Op, fn, col, literal, where: sqlWhere } = require('sequelize');
 const AuthorizeMixin = require('../mixins/authorize.mixin');
 
 const VALID_LESSON_STATUSES = ['Запланировано', 'Проведено', 'Отменено'];
@@ -160,9 +160,59 @@ module.exports = {
     // ============================================
     // LIST — все роли
     // ============================================
+    options: {
+      roles: ['admin', 'methodist', 'lab_assistant', 'technician'],
+      async handler() {
+        const [groups, dimensions] = await Promise.all([
+          Lesson.findAll({ attributes: ['group'], group: ['group'], raw: true }),
+          Lesson.findAll({ attributes: ['faculty', 'specialty', 'course', 'participant_type', 'teacher'],
+            group: ['faculty', 'specialty', 'course', 'participant_type', 'teacher'], raw: true })
+        ]);
+        return { groups: groups.map(row => row.group).filter(Boolean).sort(), dimensions };
+      }
+    },
+
+    attention: {
+      roles: ['admin', 'methodist', 'lab_assistant', 'technician'],
+      params: {
+        countOnly: { type:'boolean', optional:true, convert:true },
+        kind: { type: 'enum', values: ['missing', 'problem'], required: true },
+        page: { type: 'number', integer: true, min: 1, max: 10000000, optional: true, convert: true }
+      },
+      async handler({ params }) {
+        const list = "jsonb_array_elements(CASE WHEN jsonb_typeof(equipment_list) = 'array' THEN equipment_list ELSE '[]'::jsonb END)";
+        const hasEquipment = 'EXISTS (SELECT FROM ' + list + " e WHERE e->>'equipment_id' ~ '^[1-9][0-9]*$')";
+        const hasProblem = 'EXISTS (SELECT FROM ' + list + " e JOIN equipment device ON device.id::text = e->>'equipment_id' " +
+          "WHERE device.working_status IN ('В ремонте','Требует ремонта','Списан') OR device.write_off_status IN ('На списание','Списан'))";
+        const missing = params.kind === 'missing';
+        const where = {
+          ...(missing ? {} : { status: 'Запланировано' }),
+          [Op.and]: literal(missing ? 'NOT ' + hasEquipment : hasProblem)
+        };
+        if (params.countOnly) return { total: await Lesson.count({ where }) };
+        const { count, rows } = await Lesson.findAndCountAll({
+          where, attributes: ['id', 'title', 'date', 'start_time', 'end_time', 'teacher', 'group', 'status', 'equipment_list'],
+          order: [['date', 'DESC'], ['id', 'DESC']], limit: 24, offset: ((params.page || 1) - 1) * 24
+        });
+        return { total: count, items: rows };
+      }
+    },
+
     list: {
       roles: ['admin', 'methodist', 'lab_assistant', 'technician'],
       params: {
+        id: { type: 'number', integer: true, min: 1, optional: true, convert: true },
+        page: { type: 'number', integer: true, min: 1, max: 10000000, optional: true, convert: true },
+        limit: { type: 'number', integer: true, min: 1, max: 100, optional: true, convert: true },
+        sortDirection: { type: 'enum', values: ['asc', 'desc'], optional: true },
+        dateFrom: { type: 'string', pattern: /^\d{4}-\d{2}-\d{2}$/, optional: true },
+        dateTo: { type: 'string', pattern: /^\d{4}-\d{2}-\d{2}$/, optional: true },
+        timing: { type: 'enum', values: ['upcoming', 'overdue'], optional: true },
+        cutoff: { type: 'string', pattern: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/, optional: true },
+        filterOptions: { type: 'boolean', optional: true, convert: true },
+        catalog: { type: 'boolean', optional: true, convert: true },
+        search: { type: 'string', optional: true },
+        sortField: { type: 'enum', values: ['date', 'created_at', 'title', 'status', 'group', 'teacher', 'students_count'], optional: true },
         status: { type: 'enum', values: VALID_LESSON_STATUSES, optional: true },
         group: { type: 'string', optional: true, max: 100 },
         teacher: { type: 'string', optional: true, max: 100 },
@@ -173,6 +223,7 @@ module.exports = {
       },
       handler: async function(ctx) {
         const where = {};
+        if (ctx.params.id) where.id = ctx.params.id;
         if (ctx.params.status) where.status = ctx.params.status;
         if (ctx.params.group) where.group = ctx.params.group;
         if (ctx.params.teacher) where.teacher = ctx.params.teacher;
@@ -180,6 +231,50 @@ module.exports = {
         if (ctx.params.faculty) where.faculty = ctx.params.faculty;
         if (ctx.params.specialty) where.specialty = ctx.params.specialty;
         if (ctx.params.course) where.course = ctx.params.course;
+
+        if (ctx.params.filterOptions) {
+          const attributes = ['group', 'faculty', 'specialty', 'course', 'teacher'];
+          return Lesson.findAll({ attributes, group: attributes, raw: true });
+        }
+        if (ctx.params.catalog) {
+          return Lesson.findAll({ attributes: ['id', 'title', 'date', 'group', 'faculty', 'specialty', 'course',
+            'participant_type', 'teacher', 'status', 'equipment_list', 'template_id'], raw: true });
+        }
+        if (ctx.params.page || ctx.params.limit) {
+          const { page = 1, limit = 24, search, dateFrom, dateTo, sortField = 'date', sortDirection = 'desc', teacher } = ctx.params;
+          if (dateFrom || dateTo) where.date = {
+            ...(dateFrom ? { [Op.gte]: dateFrom } : {}), ...(dateTo ? { [Op.lte]: dateTo } : {})
+          };
+          if (search) where[Op.or] = ['title', 'teacher', 'group'].map(field => ({
+            [field]: { [Op.iLike]: '%' + search.replace(/[\\%_]/g, '\\$&') + '%' }
+          }));
+          if (teacher) {
+            delete where.teacher;
+            const key = teacher.toLowerCase().replace(/[\s.]+/g, '');
+            where[Op.and] = sqlWhere(fn('regexp_split_to_array',
+              fn('regexp_replace', fn('lower', col('teacher')), '[[:blank:].]+', '', 'g'), '[,;\n]+'),
+              { [Op.contains]: [key] });
+          }
+          if (ctx.params.timing && ctx.params.cutoff) {
+            const [date, time] = ctx.params.cutoff.split('T');
+            const overdue = ctx.params.timing === 'overdue';
+            const compare = overdue ? Op.lt : Op.gte;
+            const existing = where[Op.and];
+            where[Op.and] = [
+              ...(existing ? [existing] : []),
+              { [Op.or]: [
+                { date: { [overdue ? Op.lt : Op.gt]: date } },
+                { date, end_time: { [compare]: time } }
+              ] }
+            ];
+          }
+          const field = ['title', 'group', 'teacher'].includes(sortField) ? fn('lower', col(sortField)) : sortField === 'status'
+            ? literal('CASE status WHEN \'Запланировано\' THEN 0 WHEN \'Проведено\' THEN 1 WHEN \'Отменено\' THEN 2 ELSE 99 END') : sortField;
+          const { count, rows } = await Lesson.findAndCountAll({
+            where, order: [[field, sortDirection.toUpperCase()], ['id', 'ASC']], limit, offset: (page - 1) * limit
+          });
+          return { total: count, items: rows };
+        }
 
         return await Lesson.findAll({
           where,

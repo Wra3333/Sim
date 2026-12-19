@@ -459,7 +459,7 @@ const getProblemStatusClass = (eq) => {
 
 .show-more {
   font-size: 12px;
-  color: #0d6efd;
+  color: var(--color-primary);
   padding: 4px 0;
   text-align: center;
   cursor: pointer;
@@ -469,7 +469,7 @@ const getProblemStatusClass = (eq) => {
 }
 
 .show-more:hover {
-  color: #0a58ca;
+  color: var(--color-primary-dark);
   text-decoration: underline;
 }
 

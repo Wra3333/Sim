@@ -1,6 +1,6 @@
 const { captureChanges } = require('../middlewares/logger.middleware');
 const { Repair, Equipment, Lesson } = require('../models');
-const { Op } = require('sequelize');
+const { Op, fn, col } = require('sequelize');
 const AuthorizeMixin = require('../mixins/authorize.mixin');
 
 const VALID_REPAIR_POSSIBILITIES = ['Самостоятельно', 'Требуется сервисный инженер', 'Не подлежит ремонту'];
@@ -117,8 +117,16 @@ module.exports = {
     list: {
       roles: ['admin', 'methodist', 'lab_assistant', 'technician'],
       params: {
+        page: { type: 'number', integer: true, min: 1, max: 10000000, optional: true, convert: true },
+        limit: { type: 'number', integer: true, min: 1, max: 100, optional: true, convert: true },
+        sortDirection: { type: 'enum', values: ['asc', 'desc'], optional: true },
+        dateFrom: { type: 'date', convert: true, optional: true },
+        dateTo: { type: 'date', convert: true, optional: true },
+        id: { type: 'number', optional: true, integer: true, min: 1, convert: true },
+        equipmentIds: { type: 'array', items: { type: 'number', integer: true, min: 1, convert: true }, optional: true },
+        sortField: { type: 'enum', values: ['detection_date', 'equipment', 'status', 'nature_of_malfunction', 'detected_by', 'repair_possibility', 'resolved_by'], optional: true },
         equipment_id: { type: 'number', integer: true, positive: true, optional: true, convert: true },
-        is_resolved: { type: 'boolean', optional: true }
+        is_resolved: { type: 'boolean', optional: true, convert: true }
       },
       handler: async ctx => {
         const where = {};
@@ -127,6 +135,25 @@ module.exports = {
         }
         if (ctx.params.is_resolved !== undefined) {
           where.is_resolved = ctx.params.is_resolved;
+        }
+
+        if (ctx.params.page || ctx.params.limit) {
+          const { page = 1, limit = 24, id, equipmentIds, dateFrom, dateTo, sortField = 'detection_date', sortDirection = 'desc' } = ctx.params;
+          if (id) where.id = id;
+          if (equipmentIds?.length) where.equipment_id = { [Op.in]: equipmentIds };
+          if (dateFrom || dateTo) where.detection_date = {
+            ...(dateFrom ? { [Op.gte]: dateFrom } : {}),
+            ...(dateTo ? { [Op.lt]: dateTo } : {})
+          };
+          const field = sortField === 'equipment' ? fn('lower', col('equipment.name'))
+            : sortField === 'status' ? 'is_resolved' : sortField === 'detection_date' ? sortField : fn('lower', col(sortField));
+          const [{ rows, count }, active, resolved] = await Promise.all([
+            Repair.findAndCountAll({ where, include: [{ model: Equipment, as: 'equipment' }],
+              order: [[field, sortDirection.toUpperCase()], ['id', 'ASC']], limit, offset: (page - 1) * limit }),
+            Repair.count({ where: { is_resolved: false } }),
+            Repair.count({ where: { is_resolved: true } })
+          ]);
+          return { items: rows, total: count, stats: { active, resolved } };
         }
 
         return await Repair.findAll({

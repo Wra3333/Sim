@@ -4,6 +4,7 @@ const { promisify } = require('node:util');
 const fs = require('node:fs');
 const path = require('node:path');
 const archiver = require('archiver');
+const { unpackBackup, restoreUploads, statIfExists } = require('../utils/backup-import');
 const { UPLOADS_ROOT } = require('../utils/fileUtils');
 const { Errors: { MoleculerClientError } } = require('moleculer');
 const AuthorizeMixin = require('../mixins/authorize.mixin');
@@ -36,7 +37,7 @@ const timeZone = process.env.BACKUP_TIME_ZONE || 'Asia/Chita';
 const clock = new Intl.DateTimeFormat('sv-SE', {
   timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
 });
-const archivePattern = /^(manual|before-restore|daily-\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}\.\d{3}Z)\.dump$/;
+const archivePattern = /^(manual|imported|before-restore|daily-\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}\.\d{3}Z)\.dump$/;
 
 async function schedule() {
   try {
@@ -60,6 +61,8 @@ function archivePath(name) {
   return path.join(directory, name);
 }
 
+const attachmentsPath = name => archivePath(name) + '.files';
+
 async function archiveInfo(name) {
   try {
     const stats = await fs.promises.lstat(archivePath(name));
@@ -78,21 +81,27 @@ function postgresConnection() {
   };
 }
 
-async function archives() {
+async function archives(page = 1, limit = 24, dailyOnly = false) {
   await fs.promises.mkdir(directory, { recursive: true, mode: 0o700 });
   const files = await fs.promises.readdir(directory, { withFileTypes: true });
+  const names = files.filter(file => file.isFile() && archivePattern.test(file.name)
+    && (!dailyOnly || file.name.startsWith('daily-')))
+    .sort((a, b) => b.name.split('_')[1].localeCompare(a.name.split('_')[1]) || a.name.localeCompare(b.name));
+  const offset = (page - 1) * limit;
+  const selected = names.slice(offset, offset + limit);
+  if (offset && names.length) selected.unshift(names[0]);
   const result = [];
-  for (const file of files) {
-    if (!file.isFile() || !archivePattern.test(file.name)) continue;
+  for (const file of selected) {
     const stats = await archiveInfo(file.name).catch(error => {
       if (error.code !== 404) throw error;
     });
     if (!stats) continue;
     const [, kind, timestamp] = archivePattern.exec(file.name);
     const createdAt = timestamp.slice(0, 11) + timestamp.slice(11).replace(/-/g, ':');
-    result.push({ name: file.name, kind, createdAt, sizeBytes: stats.size });
+    const storedFiles = await statIfExists(attachmentsPath(file.name));
+    result.push({ name: file.name, kind, createdAt, sizeBytes: stats.size, hasUploads: Boolean(storedFiles?.isDirectory()) });
   }
-  return result.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return { latest: result[0] || null, archives: offset ? result.slice(1) : result, total: names.length };
 }
 
 async function download(ctx, archive) {
@@ -108,8 +117,8 @@ async function download(ctx, archive) {
   return file.createReadStream();
 }
 
-async function* uploadedFiles(folders, photosOnly) {
-  const directory = path.join(UPLOADS_ROOT, ...folders);
+async function* uploadedFiles(root, folders, photosOnly) {
+  const directory = path.join(root, ...folders);
   const entries = await fs.promises.readdir(directory, { withFileTypes: true }).catch(error => {
     if (error.code === 'ENOENT') return [];
     throw error;
@@ -119,7 +128,7 @@ async function* uploadedFiles(folders, photosOnly) {
     if (folders.length === 0 && entry.name.toLowerCase() === 'temp') continue;
     const segments = [...folders, entry.name];
     if (entry.isDirectory() && !photosOnly) {
-      yield* uploadedFiles(segments, photosOnly);
+      yield* uploadedFiles(root, segments, photosOnly);
     } else if (entry.isFile() && (!photosOnly || photoExtensions.has(path.extname(entry.name).toLowerCase()))) {
       yield segments;
     }
@@ -128,8 +137,10 @@ async function* uploadedFiles(folders, photosOnly) {
 
 async function downloadBundle(ctx, archive) {
   const photosOnly = !ctx.params.includeUploads;
+  const stored = attachmentsPath(archive.name);
+  const root = (await statIfExists(stored))?.isDirectory() ? stored : UPLOADS_ROOT;
   const files = [];
-  for await (const segments of uploadedFiles([], photosOnly)) files.push(segments);
+  for await (const segments of uploadedFiles(root, [], photosOnly)) files.push(segments);
 
   const zip = archiver('zip', { store: true });
   const abort = error => {
@@ -146,7 +157,7 @@ async function downloadBundle(ctx, archive) {
   zip.on('warning', abort);
   zip.file(archivePath(archive.name), { name: archive.name });
   for (const segments of files) {
-    zip.file(path.join(UPLOADS_ROOT, ...segments), { name: ['uploads', ...segments].join('/') });
+    zip.file(path.join(root, ...segments), { name: ['uploads', ...segments].join('/') });
   }
 
   setImmediate(() => zip.finalize().catch(abort));
@@ -160,10 +171,14 @@ module.exports = {
   actions: {
     status: {
       roles: ['admin'],
+      params: {
+        page: { type: 'number', integer: true, min: 1, default: 1, convert: true },
+        limit: { type: 'number', integer: true, min: 1, max: 24, default: 24, convert: true }
+      },
       async handler(ctx) {
         ctx.meta.$responseHeaders = { 'Cache-Control': 'no-store' };
-        const [config, list] = await Promise.all([schedule(), archives()]);
-        return { ...config, timeZone, lastBackupAt: list[0]?.createdAt || null, archives: list };
+        const [config, list] = await Promise.all([schedule(), archives(ctx.params.page, ctx.params.limit)]);
+        return { ...config, timeZone, lastBackupAt: list.latest?.createdAt || null, ...list };
       }
     },
     configure: {
@@ -209,6 +224,39 @@ module.exports = {
         return download(ctx, archive);
       }
     },
+    import: {
+      roles: ['admin'],
+      async handler(ctx) {
+        if (this.importing) throw new MoleculerClientError('Уже загружается другая копия', 409, 'IMPORT_BUSY');
+        this.importing = true;
+        let temporary;
+        let storedFiles;
+        try {
+          await fs.promises.mkdir(directory, { recursive: true, mode: 0o700 });
+          temporary = await fs.promises.mkdtemp(path.join(directory, '.import-'));
+          const { options } = postgresConnection();
+          const files = await unpackBackup(ctx.params, temporary, async dump => {
+            try { await run(postgresExecutable('pg_restore'), ['--list', dump], options); }
+            catch { throw new MoleculerClientError('Файл не является читаемым дампом PostgreSQL', 422, 'INVALID_DUMP'); }
+          });
+          const name = 'imported_' + new Date().toISOString().replace(/:/g, '-') + '.dump';
+          if (files.count) {
+            storedFiles = attachmentsPath(name);
+            await fs.promises.rename(files.attachments, storedFiles);
+          }
+          await fs.promises.rename(files.dump, archivePath(name));
+          ctx.auditChanges = { archive: { after: name } };
+          ctx.meta.$statusCode = 201;
+          return { name, hasUploads: files.count > 0 };
+        } catch (error) {
+          if (storedFiles) await fs.promises.rm(storedFiles, { recursive: true, force: true });
+          throw error;
+        } finally {
+          this.importing = false;
+          if (temporary) await fs.promises.rm(temporary, { recursive: true, force: true });
+        }
+      }
+    },
     download: {
       roles: ['admin'],
       params: { ...archiveParam, ...downloadParams },
@@ -226,6 +274,7 @@ module.exports = {
         await archiveInfo(name);
         if (restoreState.restoring) throw new MoleculerClientError('Выполняется восстановление', 409, 'RESTORE_RUNNING');
         await fs.promises.unlink(archivePath(name));
+        await fs.promises.rm(attachmentsPath(name), { force: true, recursive: true });
         ctx.auditChanges = { archive: { before: name } };
         return { success: true };
       }
@@ -245,8 +294,20 @@ module.exports = {
           const executable = postgresExecutable('pg_restore');
           await run(executable, ['--list', archivePath(name)], options);
           const safetyCopy = await this.createArchive('before-restore');
-          await run(executable, [...args, '--clean', '--if-exists', '--single-transaction',
+          const runRestore = () => run(executable, [...args, '--clean', '--if-exists', '--single-transaction',
             '--exit-on-error', archivePath(name)], options);
+          const input = attachmentsPath(name);
+          const files = [];
+          if ((await statIfExists(input))?.isDirectory()) {
+            for await (const segments of uploadedFiles(input, [], false)) files.push(segments);
+          }
+          if (files.length) {
+            await restoreUploads({ input, output: UPLOADS_ROOT, previous: attachmentsPath(safetyCopy.name), files, runRestore });
+          } else {
+            await runRestore();
+          }
+          await require('../equipment-photos')(require('../config/database'));
+          await require('../template-category')(require('../config/database'));
           ctx.auditChanges = { archive: { after: name }, safetyCopy: { after: safetyCopy.name } };
           return { success: true, safetyCopy: safetyCopy.name };
         } catch (error) {
@@ -262,7 +323,7 @@ module.exports = {
       roles: ['admin'],
       params: downloadParams,
       async handler(ctx) {
-        const [archive] = await archives();
+        const { latest: archive } = await archives(1, 1);
         if (!archive) throw new Error('На сервере пока нет резервных копий');
         return download(ctx, archive);
       }
@@ -316,7 +377,7 @@ module.exports = {
         const markerDay = last?.trim();
         if (restoreState.restoring || !intervalElapsed(markerDay)) return;
 
-        const lastArchiveDay = (await archives()).find(archive => archive.kind.startsWith('daily-'))?.kind.slice(6);
+        const lastArchiveDay = (await archives(1, 1, true)).latest?.kind.slice(6);
         if (lastArchiveDay === day) {
           await fs.promises.writeFile(dailyMarker, day, { mode: 0o600 });
           return;

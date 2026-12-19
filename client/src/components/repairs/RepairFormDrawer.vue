@@ -7,7 +7,7 @@
     ></div>
 
     <div 
-      class="drawer" 
+      class="drawer managed-form-drawer"
       :class="{ 'drawer-open': visible }"
     >
       <div class="drawer-header">
@@ -19,8 +19,8 @@
         <button class="btn-close" @click="close">×</button>
       </div>
 
-      <div class="drawer-body">
-        <form @submit.prevent="submit">
+      <form class="drawer-form" @submit.prevent="submit">
+        <div class="drawer-body">
           <div class="form-group">
             <label>
               <IconEquipment class="label-icon" />
@@ -95,6 +95,7 @@
             <div v-if="['Требует ремонта', 'В ремонте'].includes(form.working_status)" class="equipment-status-warning" role="alert">⚠ Использование оборудования запрещено. Оборудование нельзя использовать при проведении занятий.</div>
           </div>
 
+          </div>
           <div class="form-actions">
             <button type="button" class="btn btn-outline-secondary" @click="close">
               <IconClose class="btn-icon" />
@@ -107,13 +108,12 @@
             </button>
           </div>
         </form>
-      </div>
     </div>
   </Teleport>
 </template>
 
 <script setup>
-import { ref, onMounted, watch, onBeforeUnmount } from 'vue';
+import { ref, watch, onBeforeUnmount } from 'vue';
 import { repairsApi, equipmentApi } from '../../api';
 import { useToastStore } from '../../stores/toastStore';
 import EquipmentMultiSelect from '../../components/EquipmentMultiSelect.vue';
@@ -244,7 +244,7 @@ const resetForm = () => {
 // ============================================
 const loadEquipment = async () => {
   try {
-    const { data } = await equipmentApi.getAll();
+    const { data } = await equipmentApi.getAll({ catalog: true });
     equipmentList.value = data;
   } catch (error) {
     console.error('Error loading equipment:', error);
@@ -256,6 +256,7 @@ const loadEquipment = async () => {
 //  ЗАКРЫТИЕ
 // ============================================
 const close = () => {
+
   toggleBodyScroll(false);
   emit('close');
 };
@@ -334,11 +335,12 @@ watch(() => props.visible, (val) => {
     resetForm();
   }
 }, { immediate: false });
+defineExpose({ requestClose: close });
 
 // ============================================
 //  LIFECYCLE
 // ============================================
-onMounted(loadEquipment);
+watch(() => props.visible, visible => { if (visible) loadEquipment(); }, { immediate: true });
 
 onBeforeUnmount(() => {
   toggleBodyScroll(false);
@@ -370,6 +372,8 @@ onBeforeUnmount(() => {
   right: 0;
   width: 620px;
   height: 100vh;
+  height: 100dvh;
+  max-width: 100%;
   background: white;
   z-index: 9999;
   box-shadow: -4px 0 24px rgba(0, 0, 0, 0.15);
@@ -488,9 +492,9 @@ onBeforeUnmount(() => {
 }
 
 .form-control:focus {
-  border-color: #80bdff;
+  border-color: var(--color-primary-ring);
   outline: 0;
-  box-shadow: 0 0 0 0.2rem rgba(0, 123, 255, 0.25);
+  box-shadow: 0 0 0 0.2rem rgba(var(--color-primary-rgb), 0.25);
 }
 
 textarea.form-control {
@@ -541,12 +545,12 @@ textarea.form-control {
 }
 
 .btn-primary {
-  background: #0d6efd;
+  background: var(--color-primary);
   color: white;
 }
 
 .btn-primary:hover {
-  background: #0b5ed7;
+  background: var(--color-primary-dark);
 }
 
 .btn-primary:disabled {

@@ -1,6 +1,6 @@
 const { captureChanges } = require('../middlewares/logger.middleware');
 const { Template, Lesson, Equipment, WorkTime } = require('../models');
-const { Op } = require('sequelize');
+const { Op, fn, col, cast, literal, where: sqlWhere } = require('sequelize');
 const AuthorizeMixin = require('../mixins/authorize.mixin');
 
 // ============================================
@@ -52,6 +52,7 @@ module.exports = {
       roles: ['admin', 'methodist', 'lab_assistant'],
       params: {
         title: { type: 'string', required: true, min: 1, max: 255 },
+        category: { type: 'string', optional: true, trim: true, empty: true, max: 100 },
         discipline: { type: 'string', required: true, min: 1, max: 255 },
         description: { type: 'string', optional: true, max: 1000 },
         tags: { type: 'array', items: 'string', optional: true },
@@ -107,20 +108,63 @@ module.exports = {
     // ============================================
     // LIST — админ, методист, лаборант
     // ============================================
+    options: {
+      roles: ['admin', 'methodist', 'lab_assistant', 'technician'],
+      async handler() {
+        const [disciplines, tags, categories] = await Promise.all([
+
+          Template.findAll({
+            attributes: ['discipline', [fn('COUNT', col('id')), 'count']],
+            group: ['discipline'], order: [['discipline', 'ASC']], raw: true
+          }),
+          Template.sequelize.query(
+            "SELECT DISTINCT tag FROM templates CROSS JOIN LATERAL jsonb_array_elements_text(CASE WHEN jsonb_typeof(tags) = 'array' THEN tags ELSE '[]'::jsonb END) AS tag ORDER BY tag",
+            { type: require('sequelize').QueryTypes.SELECT }
+          ),
+          Template.findAll({ attributes: ['category'], group: ['category'], order: [['category', 'ASC']], raw: true })
+        ]);
+        return { categories: categories.map(row => row.category).filter(name => name?.trim()), disciplines: disciplines.filter(row => row.discipline?.trim()), tags: tags.map(row => row.tag) };
+      }
+    },
+
+    attention: {
+      roles: ['admin', 'methodist', 'lab_assistant', 'technician'],
+      params: { countOnly: { type:'boolean', optional:true, convert:true } },
+      async handler({ params }) {
+        const where = literal("EXISTS (SELECT FROM jsonb_array_elements(CASE WHEN jsonb_typeof(equipment_list) = 'array' THEN equipment_list ELSE '[]'::jsonb END) e " +
+            "JOIN equipment device ON device.id::text = e->>'equipment_id' WHERE device.working_status IN ('В ремонте','Требует ремонта','Списан') " +
+            "OR device.write_off_status IN ('На списание','Списан'))");
+        if (params.countOnly) return { total: await Template.count({ where }) };
+        return Template.findAll({
+          where, attributes: ['id', 'title', 'discipline', 'is_active', 'equipment_list'], order: [['id', 'ASC']]
+        });
+      }
+    },
+
     list: {
       roles: ['admin', 'methodist', 'lab_assistant', 'technician'],
       params: {
-        is_active: { type: 'boolean', optional: true },
+        id: { type: 'number', integer: true, min: 1, optional: true, convert: true },
+        page: { type: 'number', integer: true, min: 1, max: 10000000, optional: true, convert: true },
+        limit: { type: 'number', integer: true, min: 1, max: 100, optional: true, convert: true },
+        sortDirection: { type: 'enum', values: ['asc', 'desc'], optional: true },
+        catalog: { type: 'boolean', optional: true, convert: true },
+        tag: { type: 'string', optional: true },
+        sortField: { type: 'enum', values: ['created_at', 'title', 'discipline', 'status', 'equipment'], optional: true },
+        is_active: { type: 'boolean', optional: true, convert: true },
+        category: { type: 'string', optional: true, trim: true, empty: true, max: 100 },
         discipline: { type: 'string', optional: true },
         search: { type: 'string', optional: true }
       },
       handler: async function(ctx) {
         const where = {};
+        if (ctx.params.id) where.id = ctx.params.id;
 
         if (ctx.params && ctx.params.is_active !== undefined) {
           where.is_active = ctx.params.is_active;
         }
 
+        if (ctx.params?.category) where.category = ctx.params.category;
         if (ctx.params && ctx.params.discipline) {
           where.discipline = ctx.params.discipline;
         }
@@ -130,6 +174,28 @@ module.exports = {
             { title: { [Op.like]: `%${ctx.params.search}%` } },
             { discipline: { [Op.like]: `%${ctx.params.search}%` } }
           ];
+        }
+
+        if (ctx.params.catalog) {
+          return Template.findAll({ attributes: ['id', 'title', 'discipline', 'category', 'tags', 'is_active', 'equipment_list'], raw: true });
+        }
+        if (ctx.params.page || ctx.params.limit) {
+          const { page = 1, limit = 24, search, tag, sortField = 'created_at', sortDirection = 'desc' } = ctx.params;
+          if (tag) where.tags = { [Op.contains]: [tag] };
+          if (search) {
+            const pattern = '%' + search.replace(/[\\%_]/g, '\\$&') + '%';
+            where[Op.or] = [
+              { title: { [Op.iLike]: pattern } }, { discipline: { [Op.iLike]: pattern } },
+              sqlWhere(cast(col('tags'), 'text'), { [Op.iLike]: pattern })
+            ];
+          }
+          const field = ['title', 'discipline'].includes(sortField) ? fn('lower', col(sortField))
+            : sortField === 'equipment' ? literal("CASE WHEN jsonb_typeof(equipment_list) = 'array' THEN jsonb_array_length(equipment_list) ELSE 0 END")
+            : sortField === 'status' ? literal('CASE WHEN is_active THEN 0 ELSE 1 END') : sortField;
+          const { count, rows } = await Template.findAndCountAll({
+            where, order: [[field, sortDirection.toUpperCase()], ['id', 'ASC']], limit, offset: (page - 1) * limit
+          });
+          return { total: count, items: rows };
         }
 
         return await Template.findAll({
@@ -165,6 +231,7 @@ module.exports = {
       params: {
         id: { type: 'number', required: true, integer: true, positive: true, convert: true },
         title: { type: 'string', optional: true, min: 1, max: 255 },
+        category: { type: 'string', optional: true, trim: true, empty: true, max: 100 },
         discipline: { type: 'string', optional: true, min: 1, max: 255 },
         description: { type: 'string', optional: true, max: 1000 },
         tags: { type: 'array', items: 'string', optional: true },

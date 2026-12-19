@@ -69,32 +69,11 @@
           <IconCheck class="btn-icon" />
         </button>
 
-        <button
-          v-if="repair.is_resolved && authStore.hasRole('admin', 'technician')"
-          class="btn btn-sm btn-outline-secondary"
-          @click="$emit('edit-resolved-by', repair)"
-          title="Кто устранил"
-        >
-          <IconUser class="btn-icon" />
-        </button>
-
-        <button
-          v-if="authStore.hasRole('admin', 'methodist', 'technician')"
-          class="btn btn-sm btn-outline-primary"
-          @click="$emit('edit', repair)"
-          title="Редактировать"
-        >
-          <IconEdit class="btn-icon" />
-        </button>
-
-        <button
-          v-if="canDelete"
-          class="btn btn-sm btn-outline-danger"
-          @click="$emit('delete', repair.id)"
-          title="Удалить"
-        >
-          <IconTrash class="btn-icon" />
-        </button>
+        <template v-if="authStore.hasRole('admin', 'methodist', 'technician') || canDelete">
+          <button v-if="repair.is_resolved && authStore.hasRole('admin', 'technician')" type="button" @click="$emit('edit-resolved-by', repair)" class="btn btn-sm btn-outline-secondary" title="Кто устранил" aria-label="Кто устранил"><IconUser class="btn-icon" /></button>
+          <button v-if="authStore.hasRole('admin', 'methodist', 'technician')" type="button" @click="$emit('edit', repair)" class="btn btn-sm btn-outline-secondary" title="Редактировать" aria-label="Редактировать"><IconEdit class="btn-icon" /></button>
+          <button v-if="canDelete" type="button" @click="$emit('delete', repair.id)" class="btn btn-sm btn-outline-danger" title="Удалить" aria-label="Удалить"><IconTrash class="btn-icon" /></button>
+        </template>
       </div>
     </td>
   </tr>
@@ -152,6 +131,9 @@ const getPossibilityClass = (value) => {
 </script>
 
 <style scoped>
+.table-actions { flex-wrap:wrap; }
+.table-actions button[aria-label] { width:30px; height:30px; padding:5px; display:inline-flex; align-items:center;justify-content:center; }
+@media(max-width:768px){.table-actions button[aria-label]{width:38px;height:38px}}
 /* ============================================
    СТРОКА
    ============================================ */
@@ -161,7 +143,7 @@ const getPossibilityClass = (value) => {
 }
 
 .repair-card-row:hover {
-  background: #f0f7ff;
+  background: var(--color-primary-bg);
 }
 
 .repair-card-row.row-resolved {
@@ -169,7 +151,7 @@ const getPossibilityClass = (value) => {
 }
 
 .repair-card-row.row-resolved:hover {
-  background: #f0f7ff;
+  background: var(--color-primary-bg);
 }
 
 .repair-card-row.row-impossible {
@@ -388,11 +370,11 @@ const getPossibilityClass = (value) => {
 
 .btn-outline-primary {
   background: transparent;
-  color: #0d6efd;
-  border: 1px solid #0d6efd;
+  color: var(--color-primary);
+  border: 1px solid var(--color-primary);
 }
 .btn-outline-primary:hover {
-  background: #0d6efd;
+  background: var(--color-primary);
   color: white;
 }
 

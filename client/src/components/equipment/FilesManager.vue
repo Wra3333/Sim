@@ -455,9 +455,9 @@ watch(() => props.equipmentId, () => {
 }
 
 .upload-row .form-control-sm:focus {
-  border-color: #80bdff;
+  border-color: var(--color-primary-ring);
   outline: none;
-  box-shadow: 0 0 0 0.2rem rgba(0, 123, 255, 0.15);
+  box-shadow: 0 0 0 0.2rem rgba(var(--color-primary-rgb), 0.15);
 }
 
 .btn-icon-small {
@@ -475,12 +475,12 @@ watch(() => props.equipmentId, () => {
 
 .btn-outline-primary {
   background: transparent;
-  color: #0d6efd;
-  border-color: #0d6efd;
+  color: var(--color-primary);
+  border-color: var(--color-primary);
 }
 
 .btn-outline-primary:hover {
-  background: #0d6efd;
+  background: var(--color-primary);
   color: white;
 }
 
@@ -681,12 +681,12 @@ watch(() => props.equipmentId, () => {
 
 .file-actions .btn-outline-primary {
   background: transparent;
-  color: #0d6efd;
-  border-color: #0d6efd;
+  color: var(--color-primary);
+  border-color: var(--color-primary);
 }
 
 .file-actions .btn-outline-primary:hover {
-  background: #0d6efd;
+  background: var(--color-primary);
   color: white;
 }
 

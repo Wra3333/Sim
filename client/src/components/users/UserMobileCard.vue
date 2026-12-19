@@ -1,5 +1,5 @@
 <template>
-  <div class="user-mobile-card">
+  <div class="user-mobile-card" v-swipe="{right:['Изменить', () => $emit('edit',user)]}">
     <div class="card-header">
       <div class="user-info">
         <span class="user-name">{{ user.name || '—' }}</span>
@@ -62,6 +62,7 @@
 </template>
 
 <script setup>
+import { vSwipe } from '../../composables/swipe'
 import { computed } from 'vue';
 import { useFormatters } from '../../composables/useFormatters';
 import {
@@ -135,8 +136,8 @@ const roleLabel = computed(() => {
 
 .self-badge {
   font-size: 10px;
-  background: #cfe2ff;
-  color: #084298;
+  background: var(--color-primary-light);
+  color: var(--color-primary-dark);
   padding: 2px 8px;
   border-radius: 10px;
   text-transform: uppercase;
@@ -155,7 +156,7 @@ const roleLabel = computed(() => {
 }
 
 .badge-admin { background: #f8d7da; color: #721c24; }
-.badge-methodist { background: #cfe2ff; color: #084298; }
+.badge-methodist { background: var(--color-methodist-bg); color: var(--color-methodist); }
 .badge-lab_assistant { background: #d1e7dd; color: #0f5132; }
 .badge-technician { background: #fff3cd; color: #664d03; }
 .badge-success { background: #d1e7dd; color: #0f5132; }

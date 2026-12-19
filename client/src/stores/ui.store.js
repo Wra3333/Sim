@@ -37,6 +37,7 @@ export const useUiStore = defineStore('ui', {
       },
 
       templates: {
+        category: '',
         status: '',
         discipline: '',
         module: '',
@@ -143,6 +144,7 @@ export const useUiStore = defineStore('ui', {
           sortDirection: 'desc'
         },
         templates: {
+          category: '',
           status: '',
           discipline: '',
           module: '',
@@ -189,6 +191,7 @@ export const useUiStore = defineStore('ui', {
           sortDirection: 'desc'
         },
         templates: {
+          category: '',
           status: '',
           discipline: '',
           module: '',

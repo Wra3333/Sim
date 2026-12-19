@@ -3,14 +3,12 @@
     <table class="equipment-table">
       <thead>
         <tr>
-          <th>Фото</th>
-          <th>Инв. номер</th>
-          <th>Наименование</th>
-          <th>Название</th>
-          <th>Теги</th>
-          <th>Статус</th>
-          <th>Списание</th>
-          <th>Год</th>
+          <th v-for="column in sortColumns" :key="column.key" scope="col"
+              :aria-sort="sortField === column.key ? (sortDirection === 'desc' ? 'descending' : 'ascending') : null">
+            <button type="button" @click="emit('sort', column.key)">
+              {{ column.label }}<span aria-hidden="true">{{ sortField === column.key ? (sortDirection === 'desc' ? '↓' : '↑') : '↕' }}</span>
+            </button>
+          </th>
           <th>Действия</th>
         </tr>
       </thead>
@@ -23,24 +21,18 @@
           @contextmenu.prevent="handleContextMenu($event, item)"
         >
           <td>
-            <div class="photo-cell">
-              <img 
-                v-if="item.photo" 
-                :src="getPhotoUrl(item.photo)" 
-                :alt="item.name"
-                class="equipment-thumbnail"
-                @error="handleImageError"
-              />
-              <div v-else class="no-photo">
+            <div class="equipment-identity">
+              <div class="photo-cell">
+                <img v-if="item.photo" :key="item.photo" :src="getPhotoUrl(item.photo)" alt="" width="50" height="50"
+                  class="equipment-thumbnail" loading="lazy" decoding="async" @error="handleImageError" />
                 <IconImage class="no-photo-icon" />
               </div>
+              <div>
+                <button type="button" class="equipment-name" @click.stop="handleRowClick(item)">{{ item.name }}</button>
+                <small class="d-block text-muted">{{ item.inventory_number }}</small>
+                <span v-if="item.is_archived" class="archived-badge-list">В архиве</span>
+              </div>
             </div>
-          </td>
-          <td class="inventory-number">{{ item.inventory_number }}</td>
-          <td class="inventory-name">{{ item.inventory_name }}</td>
-          <td>
-            {{ item.name }}
-            <span v-if="item.is_archived" class="archived-badge-list">Архив</span>
           </td>
           <td>
             <div class="tags-cell">
@@ -66,7 +58,7 @@
               <template v-if="item.is_archived">
                 <button
                   v-if="authStore.hasRole('admin', 'methodist', 'technician')"
-                  class="btn btn-sm btn-outline-primary"
+                  class="btn btn-sm btn-outline-secondary"
                   @click="$emit('edit', item)"
                   title="Редактировать"
                 >
@@ -83,14 +75,9 @@
                 </button>
 
                 <!-- Удалить навсегда — ТОЛЬКО admin -->
-                <button
-                  v-if="authStore.isAdmin"
-                  class="btn btn-sm btn-danger"
-                  @click="$emit('deletePermanent', item.id)"
-                  title="Удалить навсегда"
-                >
-                  <IconTrash class="btn-icon" />
-                </button>
+                <template v-if="authStore.isAdmin">
+                  <button type="button" @click="$emit('deletePermanent', item.id)" class="btn btn-sm btn-outline-danger" title="Удалить навсегда" aria-label="Удалить навсегда"><IconTrash class="btn-icon" /></button>
+                </template>
 
                 <!-- Документы — все -->
                 <button 
@@ -114,7 +101,7 @@
                 <!-- Редактировать — admin, methodist, technician -->
                 <button
                   v-if="authStore.hasRole('admin', 'methodist', 'technician')"
-                  class="btn btn-sm btn-outline-primary"
+                  class="btn btn-sm btn-outline-secondary"
                   @click="$emit('edit', item)"
                   title="Редактировать"
                 >
@@ -181,7 +168,15 @@ import IconArchive from '../icons/IconArchive.vue';
 import IconFolder from '../icons/IconFolder.vue';
 import ContextMenu from './ContextMenu.vue';
 
+const sortColumns = [
+  { key: 'name', label: 'Оборудование' },
+  { key: 'tags', label: 'Теги' },
+  { key: 'working_status', label: 'Техническое состояние' },
+  { key: 'write_off_status', label: 'Статус учёта' },
+  { key: 'year_of_release', label: 'Год закупки' }
+];
 const props = defineProps({
+  sortField: String, sortDirection: String,
   items: {
     type: Array,
     required: true,
@@ -190,6 +185,7 @@ const props = defineProps({
 });
 
 const emit = defineEmits([
+  'sort',
   'edit', 'delete', 'deletePermanent', 
   'history', 'restore', 'rowClick'
 ]);
@@ -273,7 +269,7 @@ const handleDeleteFile = async ({ equipmentId, fileId }) => {
 };
 
 const handleImageError = (e) => {
-  e.target.style.display = 'none';
+  e.target.hidden = true;
 };
 
 const getStatusClass = (status) => {
@@ -315,6 +311,9 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.table-actions { flex-wrap:wrap; }
+.table-actions button[aria-label] { width:30px; height:30px; padding:5px; display:inline-flex; align-items:center;justify-content:center; }
+@media(max-width:768px){.table-actions button[aria-label]{width:38px;height:38px}}
 .equipment-table-wrapper {
   background: white;
   border-radius: 12px;
@@ -355,7 +354,7 @@ onBeforeUnmount(() => {
 }
 
 .equipment-table tbody tr:hover {
-  background: #f0f7ff;
+  background: var(--color-primary-bg);
 }
 
 .equipment-table tbody tr.archived-row {
@@ -372,6 +371,7 @@ onBeforeUnmount(() => {
 }
 
 .photo-cell {
+  flex: 0 0 50px;
   width: 50px;
   height: 50px;
   display: flex;
@@ -389,12 +389,12 @@ onBeforeUnmount(() => {
   object-fit: cover;
 }
 
-.no-photo {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 100%;
+.equipment-thumbnail:not([hidden]) + .no-photo-icon {
+  display: none;
+}
+.equipment-identity > div:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .no-photo-icon {
@@ -405,7 +405,7 @@ onBeforeUnmount(() => {
 
 .inventory-number {
   font-weight: 600;
-  color: #4361ee;
+  color: var(--color-text-secondary);
   font-size: 13px;
 }
 
@@ -416,8 +416,8 @@ onBeforeUnmount(() => {
 
 .archived-badge-list {
   display: inline-block;
-  background: #fff3cd;
-  color: #856404;
+  background: var(--color-primary-light);
+  color: var(--color-primary-dark);
   padding: 1px 8px;
   border-radius: 10px;
   font-size: 10px;
@@ -433,8 +433,8 @@ onBeforeUnmount(() => {
 
 .tag-badge {
   display: inline-block;
-  background: #e8f0fe;
-  color: #1a73e8;
+  background: var(--color-primary-light);
+  color: var(--color-primary);
   padding: 0 8px;
   border-radius: 10px;
   font-size: 11px;
@@ -504,7 +504,7 @@ onBeforeUnmount(() => {
   position: absolute;
   top: -4px;
   right: -4px;
-  background: #0d6efd;
+  background: var(--color-primary);
   color: white;
   font-size: 9px;
   font-weight: 700;
@@ -518,12 +518,12 @@ onBeforeUnmount(() => {
 
 .btn-sm.btn-outline-primary {
   background: transparent;
-  color: #0d6efd;
-  border: 1px solid #0d6efd;
+  color: var(--color-primary);
+  border: 1px solid var(--color-primary);
 }
 
 .btn-sm.btn-outline-primary:hover {
-  background: #0d6efd;
+  background: var(--color-primary);
   color: white;
 }
 
@@ -590,4 +590,7 @@ onBeforeUnmount(() => {
 .btn-sm.btn-danger .btn-icon {
   stroke: white;
 }
+.equipment-identity { display: flex; gap: 12px; align-items: center; min-width: 180px; }
+.equipment-name { font-weight: 600; color: var(--color-text); text-align: start; background: none; border: 0; padding: 0; }
+.equipment-name:hover { text-decoration: underline; }
 </style>

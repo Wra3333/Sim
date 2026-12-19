@@ -193,13 +193,13 @@ const handleDelete = async () => {
   border-radius: 4px;
   font-size: 13px;
   cursor: pointer;
-  border: 1px solid #0d6efd;
+  border: 1px solid var(--color-primary);
   background: transparent;
-  color: #0d6efd;
+  color: var(--color-primary);
 }
 
 .upload-area .btn:hover {
-  background: #0d6efd;
+  background: var(--color-primary);
   color: white;
 }
 
@@ -277,13 +277,13 @@ const handleDelete = async () => {
 
 .file-actions .btn-outline-primary {
   background: transparent;
-  color: #0d6efd;
-  border-color: #0d6efd;
+  color: var(--color-primary);
+  border-color: var(--color-primary);
   text-decoration: none;
 }
 
 .file-actions .btn-outline-primary:hover {
-  background: #0d6efd;
+  background: var(--color-primary);
   color: white;
 }
 

@@ -11,16 +11,15 @@ export default defineConfig({
     VitePWA({
       registerType: "autoUpdate",
       includeAssets: [
-        "favicon.ico",
-        "favicon.svg",
-        "apple-touch-icon.png",
-        "logo.svg",
+        "icon.svg",
+        "apple-touch-icon-180x180.png",
+
       ],
       manifest: {
         name: "Аккредитационно-симуляционный центр",
         short_name: "АСЦ",
         description: "Управление занятиями и оборудованием",
-        theme_color: "#0072FF",
+        theme_color: "#b42320",
         background_color: "#ffffff",
         display: "standalone",
         orientation: "portrait",

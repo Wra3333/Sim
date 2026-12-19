@@ -6,7 +6,7 @@
     >
       <div class="drawer-overlay" @click="close"></div>
 
-      <div class="drawer">
+      <div class="drawer managed-form-drawer">
         <div class="drawer-header">
           <h3>
             <IconEdit v-if="currentTemplate" class="header-icon" />
@@ -16,8 +16,8 @@
           <button class="btn-close" @click="close">×</button>
         </div>
 
-        <div class="drawer-body">
-          <form @submit.prevent="submit">
+        <form class="drawer-form" @submit.prevent="submit">
+          <div class="drawer-body">
             <!-- Название -->
             <div class="form-group">
               <label>
@@ -33,6 +33,24 @@
               />
             </div>
 
+            <!-- Оборудование -->
+            <div class="form-group">
+              <label>
+                <IconEquipment class="label-icon" />
+                Оборудование
+              </label>
+
+              <EquipmentSelect tag-filter
+                v-model="equipmentIds"
+                :equipment-options="allEquipment"
+                placeholder="Выберите оборудование..."
+              />
+            </div>
+            <div class="form-group">
+              <label for="template-category">Категория</label>
+              <input id="template-category" v-model.trim="form.category" maxlength="100" list="template-categories" class="form-control" placeholder="Выберите или введите категорию" />
+              <datalist id="template-categories"><option v-for="name in categories" :key="name" :value="name" /></datalist>
+            </div>
             <div class="form-row">
               <div class="form-group">
                 <label>
@@ -48,19 +66,7 @@
                 />
               </div>
             </div>
-                        <!-- Оборудование -->
-            <div class="form-group">
-              <label>
-                <IconEquipment class="label-icon" />
-                Оборудование
-              </label>
-              
-              <EquipmentSelect tag-filter
-                v-model="equipmentIds"
-                :equipment-options="allEquipment"
-                placeholder="Выберите оборудование..."
-              />
-            </div>
+
 
             <div class="form-group">
               <label>
@@ -77,7 +83,7 @@
 
             <div class="form-group">
               <label>Метатеги</label>
-              <TagManager v-if="visible" v-model="form.tags" :all-tags="allExistingTags"
+              <TagManager v-if="visible" v-model="form.tags" :all-tags="availableTags"
                 placeholder="Введите тег и нажмите Enter..." />
             </div>
 
@@ -93,6 +99,7 @@
 
 
 
+            </div>
             <div class="form-actions">
               <button type="button" class="btn btn-outline-secondary" @click="close">
                 <IconClose class="btn-icon" />
@@ -105,7 +112,6 @@
               </button>
             </div>
           </form>
-        </div>
       </div>
     </div>
 
@@ -121,7 +127,7 @@
 </template>
 
 <script setup>
-import { ref, watch, onMounted, computed, onBeforeUnmount } from 'vue';
+import { ref, watch, computed, onBeforeUnmount } from 'vue';
 import { useEquipmentStore, useTemplatesStore } from '../../stores';
 import { useToastStore } from '../../stores/toastStore';
 import TagManager from '../equipment/TagManager.vue';
@@ -139,6 +145,9 @@ import {
 } from '../icons';
 
 const props = defineProps({
+  equipmentOptions: Array,
+  categories: { type: Array, default: () => [] },
+  availableTags: { type: Array, default: () => [] },
   visible: { type: Boolean, default: false },
   template: { type: Object, default: null }
 });
@@ -166,18 +175,15 @@ const currentTemplate = ref(null);
 
 const form = ref({
   title: '',
-  discipline: '',
+  category: '', discipline: '',
   description: '',
   tags: [],
   is_active: true
 });
 
-const allExistingTags = computed(() => [...new Set(
-  templatesStore.items.flatMap(item => Array.isArray(item.tags) ? item.tags : [])
-)].sort((a, b) => a.localeCompare(b, 'ru')));
 
 const allEquipment = computed(() => {
-  return equipmentStore.allEquipment || [];
+  return props.equipmentOptions ?? equipmentStore.allEquipment;
 });
 
 // ============================================
@@ -192,6 +198,7 @@ const toggleBodyScroll = (disable) => {
 };
 
 const close = () => {
+
   toggleBodyScroll(false);
   emit('close');
 };
@@ -220,7 +227,7 @@ const normalizeEquipmentList = (data) => {
 const resetForm = () => {
   form.value = {
     title: '',
-    discipline: '',
+    category: '', discipline: '',
     description: '',
     tags: [],
     is_active: true
@@ -234,6 +241,7 @@ const resetForm = () => {
 const fillForm = (val) => {
   form.value = {
     title: val.title || '',
+    category: val.category || '',
     discipline: val.discipline || '',
     description: val.description || '',
     tags: Array.isArray(val.tags) ? [...val.tags] : [],
@@ -260,7 +268,7 @@ const submit = async () => {
   // «Исправен» и «Частично неисправен» — разрешены.
   const invalidEquipment = [];
   for (const id of equipmentIds.value) {
-    const eq = equipmentStore.getById(id);
+    const eq = allEquipment.value.find(item => item.id === Number(id));
     if (eq && (
       eq.working_status === 'Требует ремонта' ||
       eq.working_status === 'В ремонте' ||
@@ -287,6 +295,7 @@ const submit = async () => {
 
     const data = {
       title: form.value.title,
+      category: form.value.category.trim(),
       discipline: form.value.discipline,
       description: form.value.description || '',
       is_active: form.value.is_active,
@@ -397,15 +406,14 @@ watch(() => props.visible, (val) => {
     resetForm();
   }
 }, { immediate: false });
+defineExpose({ requestClose: close });
 
 // ============================================
 //  LIFECYCLE
 // ============================================
-onMounted(async () => {
-  if (equipmentStore.allEquipment.length === 0) {
-    await equipmentStore.fetchAll();
-  }
-});
+watch(() => props.visible, visible => {
+  if (visible && !props.equipmentOptions && equipmentStore.allEquipment.length === 0) equipmentStore.fetchAll().catch(() => toast.error('Не удалось загрузить оборудование'));
+}, { immediate: true });
 
 onBeforeUnmount(() => {
   toggleBodyScroll(false);
@@ -445,6 +453,8 @@ onBeforeUnmount(() => {
   right: 0;
   width: 620px;
   height: 100vh;
+  height: 100dvh;
+  max-width: 100%;
   background: white;
   z-index: 9999;
   box-shadow: -4px 0 24px rgba(0, 0, 0, 0.15);
@@ -584,9 +594,9 @@ onBeforeUnmount(() => {
 }
 
 .form-control:focus {
-  border-color: #80bdff;
+  border-color: var(--color-primary-ring);
   outline: 0;
-  box-shadow: 0 0 0 0.2rem rgba(0, 123, 255, 0.25);
+  box-shadow: 0 0 0 0.2rem rgba(var(--color-primary-rgb), 0.25);
 }
 
 textarea.form-control {
@@ -643,12 +653,12 @@ textarea.form-control {
 }
 
 .btn-primary {
-  background: #0d6efd;
+  background: var(--color-primary);
   color: white;
 }
 
 .btn-primary:hover {
-  background: #0b5ed7;
+  background: var(--color-primary-dark);
 }
 
 .btn-primary:disabled {

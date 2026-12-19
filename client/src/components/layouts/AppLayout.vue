@@ -3,6 +3,7 @@
     <Sidebar />
     <div class="main">
       <div class="content-wrapper">
+        <NoticeCenter />
         <router-view v-slot="{ Component }">
           <transition name="fade" mode="out-in">
             <div class="page-container" :key="$route.path">
@@ -19,6 +20,7 @@
 <script setup>
 import { onMounted } from 'vue';
 import { useAuthStore } from '../../stores/auth.store';
+import NoticeCenter from '../NoticeCenter.vue';
 import Sidebar from './Sidebar.vue';
 import ToastContainer from '../ToastContainer.vue';
 import { useUrlSync } from '../../composables/useUrlSync';
@@ -40,8 +42,9 @@ onMounted(async () => {
 .main {
   flex: 1;
   margin-left: 0;
-  padding: 24px 32px;
-  background: #f4f7fc;
+  min-width: 0;
+  padding: var(--space-6);
+  background: var(--color-bg);
   min-height: 100vh;
   display: flex;
   flex-direction: column;
@@ -50,19 +53,19 @@ onMounted(async () => {
 
 .content-wrapper {
   flex: 1;
-  min-height: 500px;
+  min-width: 0;
 }
 
 .page-container {
   background: white;
   border-radius: 12px;
   padding: 24px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-  min-height: 500px;
+  border: 1px solid var(--color-border);
+  min-width: 0;
 }
 
 .fade-enter-active {
-  transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: opacity 0.15s ease;
 }
 
 .fade-leave-active {
@@ -71,12 +74,10 @@ onMounted(async () => {
 
 .fade-enter-from {
   opacity: 0;
-  transform: translateY(20px);
 }
 
 .fade-enter-to {
   opacity: 1;
-  transform: translateY(0);
 }
 
 /* ============================================

@@ -21,9 +21,9 @@ const MODULE_BY_ROUTE = {
 const VIEW_MODES = ['cards', 'table']
 const SORT_DIRECTIONS = ['asc', 'desc']
 
-const LESSONS_SORT_FIELDS = ['created_at', 'date', 'title', 'status']
-const REPAIRS_SORT_FIELDS = ['detection_date', 'equipment', 'status']
-const TEMPLATES_SORT_FIELDS = ['created_at', 'title', 'discipline', 'status']
+const LESSONS_SORT_FIELDS = ['created_at', 'date', 'title', 'status', 'group', 'teacher', 'students_count']
+const REPAIRS_SORT_FIELDS = ['detection_date', 'equipment', 'status', 'nature_of_malfunction', 'detected_by', 'repair_possibility', 'resolved_by']
+const TEMPLATES_SORT_FIELDS = ['created_at', 'title', 'discipline', 'status', 'equipment']
 
 export function useUrlSync({ resolvers = {} } = {}) {
   const route = useRoute()

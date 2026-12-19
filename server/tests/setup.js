@@ -14,6 +14,7 @@ if (!config.database.includes('test')) {
 console.log(`Используется тестовая БД: ${config.database}`);
 
 beforeAll(async () => {
+  await require('../src/template-category')(sequelize);
   await sequelize.sync();
   console.log('Test database synchronized');
 });

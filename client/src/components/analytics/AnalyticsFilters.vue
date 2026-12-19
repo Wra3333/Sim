@@ -90,7 +90,6 @@
 <script setup>
 import { computed } from 'vue';
 import { storeToRefs } from 'pinia';
-import { useLessonsStore } from '../../stores';
 import { useUiStore } from '../../stores/ui.store';
 import { IconFilter, IconReset } from '../icons';
 import SearchSelect from './SearchSelect.vue';
@@ -98,10 +97,10 @@ import SearchSelect from './SearchSelect.vue';
 // ============================================
 //  STORE
 // ============================================
-const lessonsStore = useLessonsStore();
 const uiStore = useUiStore();
 
-const { items: lessonsItems } = storeToRefs(lessonsStore);
+const props = defineProps({ lessons: { type: Array, default: () => [] } });
+const lessonsItems = computed(() => props.lessons);
 const { filters } = storeToRefs(uiStore);
 
 // ============================================
@@ -289,7 +288,7 @@ const resetAdvanced = () => {
 
 .active-count {
   margin-left: auto;
-  background: #0d6efd;
+  background: var(--color-primary);
   color: white;
   font-size: 11px;
   border-radius: 10px;
@@ -313,8 +312,8 @@ const resetAdvanced = () => {
   gap: 4px;
   padding: 2px 8px;
   border-radius: 10px;
-  background: #e7f1ff;
-  color: #0d6efd;
+  background: var(--color-primary-light);
+  color: var(--color-primary);
   border: 1px solid #b6d4fe;
   font-size: 11px;
   cursor: pointer;
@@ -323,7 +322,7 @@ const resetAdvanced = () => {
 }
 
 .chip:hover {
-  background: #cfe2ff;
+  background: var(--color-primary-light);
 }
 
 .chip-text {
@@ -366,13 +365,13 @@ const resetAdvanced = () => {
 }
 
 .sidebar-filter-group.active label {
-  color: #0d6efd;
+  color: var(--color-primary);
   font-weight: 600;
 }
 
 .sidebar-filter-group.active :deep(.search-select-trigger) {
-  border-color: #0d6efd;
-  box-shadow: 0 0 0 0.15rem rgba(13, 110, 253, 0.15);
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 0.15rem rgba(var(--color-primary-rgb), 0.15);
 }
 
 .sidebar-filter-group .form-control-sm {
@@ -386,9 +385,9 @@ const resetAdvanced = () => {
 }
 
 .sidebar-filter-group .form-control-sm:focus {
-  border-color: #80bdff;
+  border-color: var(--color-primary-ring);
   outline: 0;
-  box-shadow: 0 0 0 0.2rem rgba(0, 123, 255, 0.25);
+  box-shadow: 0 0 0 0.2rem rgba(var(--color-primary-rgb), 0.25);
 }
 
 /* ============================================

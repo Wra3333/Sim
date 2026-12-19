@@ -35,6 +35,7 @@ const Equipment = sequelize.define('Equipment', {
     type: DataTypes.TEXT,
     allowNull: true
   },
+  extra_photos: { type: DataTypes.ARRAY(DataTypes.STRING(500)), allowNull:false, defaultValue:[] },
   photo: {
     type: DataTypes.STRING(500),
     allowNull: true

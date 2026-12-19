@@ -1,7 +1,7 @@
 <template>
-  <button type="button" class="btn show-all-btn" :class="{ active: expanded }"
+  <button type="button" class="btn quiet-control show-all-btn" :class="{ active: expanded }"
     :aria-pressed="expanded" @click="$emit('toggle')">
-    {{ expanded ? 'Свернуть' : 'Показать все (' + count + ')' }}
+    {{ expanded ? 'По страницам' : 'Показать все (' + count + ')' }}
   </button>
 </template>
 
@@ -15,13 +15,13 @@ defineEmits(['toggle']);
 
 <style scoped>
 .show-all-btn {
-  color: #007bba;
-  border: 1px solid #007bba;
+  color: var(--color-primary);
+  border: 1px solid var(--color-primary);
   background: white;
   white-space: nowrap;
 }
 .show-all-btn:hover, .show-all-btn:focus-visible, .show-all-btn.active {
-  background: #007bba;
+  background: var(--color-primary);
   color: white;
 }
 </style>

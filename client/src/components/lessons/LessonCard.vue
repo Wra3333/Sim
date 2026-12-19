@@ -9,37 +9,21 @@
       <span class="when-time">{{ lesson.start_time }}–{{ lesson.end_time }}</span>
     </td>
 
-    <!-- ОБРАЗОВАНИЕ -->
-    <td class="lesson-education">
-      <template v-if="educationInfo.length > 0">
-        <span 
-          v-for="(line, i) in educationInfo" 
-          :key="i"
-          class="edu-line"
-          :class="line.class"
-        >
-          {{ line.text }}
-        </span>
-      </template>
-      <span v-else class="edu-empty">—</span>
-    </td>
-
-    <!-- НАЗВАНИЕ + СПЕЦИАЛЬНОСТЬ -->
     <td class="title-cell">
       <strong class="lesson-title">{{ lesson.title }}</strong>
-      <span v-if="lesson.specialty" class="lesson-specialty">
-        {{ shortSpecialty(lesson.specialty) }}
-      </span>
+      <div class="education-inline" v-if="educationInfo.length">
+        <span v-for="line in educationInfo" :key="line.class">{{ line.text }}</span>
+      </div>
+      <details class="lesson-more" @click.stop>
+        <summary>Подробнее</summary>
+        <span v-if="lesson.specialty">{{ lesson.specialty }} · </span>
+        <span>Создано {{ formatDate(lesson.created_at) }}</span>
+      </details>
     </td>
 
     <td class="group-cell">{{ lesson.group || '—' }}</td>
 
     <td class="teacher-cell">{{ lesson.teacher || '—' }}</td>
-
-    <!-- ДАТА СОЗДАНИЯ -->
-    <td class="lesson-created">
-      {{ formatDate(lesson.created_at) }}
-    </td>
 
     <td class="students-cell">
       {{ lesson.students_count || 0 }}
@@ -65,38 +49,22 @@
           <IconCheck class="btn-icon" />
         </button>
 
-        <button
-          v-if="authStore.hasRole('admin', 'methodist', 'lab_assistant')"
-          class="btn btn-sm btn-outline-primary"
-          @click="$emit('edit', lesson)"
-          title="Редактировать"
-        >
-          <IconEdit class="btn-icon" />
-        </button>
+        <template v-if="authStore.hasRole('admin', 'methodist', 'lab_assistant')">
+          <button type="button" @click="$emit('edit', lesson)" class="btn btn-sm btn-outline-secondary" title="Редактировать" aria-label="Редактировать"><IconEdit class="btn-icon" /></button>
+          <button type="button" @click="$emit('duplicate', lesson)" class="btn btn-sm btn-outline-secondary" title="Дублировать" aria-label="Дублировать"><IconCopy class="btn-icon" /></button>
 
-        <button
-          v-if="authStore.hasRole('admin', 'methodist', 'lab_assistant')"
-          class="btn btn-sm btn-outline-secondary"
-          @click="$emit('duplicate', lesson)"
-          title="Дублировать"
-        >
-          <IconCopy class="btn-icon" />
-        </button>
-
-        <button
-          v-if="authStore.hasRole('admin', 'methodist', 'lab_assistant')"
-          class="btn btn-sm btn-outline-danger"
-          @click="$emit('delete', lesson.id)"
-          title="Удалить"
-        >
-          <IconTrash class="btn-icon" />
-        </button>
+          <ActionMenu>
+            <button v-if="lesson.status === 'Запланировано'" type="button" @click="$emit('cancel', lesson)">Отменить занятие</button>
+            <button type="button" class="menu-danger" @click="$emit('delete', lesson.id)">Удалить занятие</button>
+          </ActionMenu>
+        </template>
       </div>
     </td>
   </tr>
 </template>
 
 <script setup>
+import ActionMenu from '../ActionMenu.vue';
 import { computed } from 'vue';
 import { useFormatters } from '../../composables/useFormatters';
 import { useStatusClasses } from '../../composables/useStatusClasses';
@@ -107,8 +75,7 @@ import {
   IconClock,
   IconAlert,
   IconEdit,
-  IconCopy,
-  IconTrash
+  IconCopy
 } from '../icons';
 
 const props = defineProps({
@@ -118,7 +85,7 @@ const props = defineProps({
   }
 });
 
-const emit = defineEmits(['row-click', 'complete', 'edit', 'duplicate', 'delete']);
+const emit = defineEmits(['row-click', 'complete', 'edit', 'duplicate', 'cancel', 'delete']);
 
 const authStore = useAuthStore();
 
@@ -170,6 +137,9 @@ const handleRowClick = () => {
 </script>
 
 <style scoped>
+.table-actions { flex-wrap:wrap; }
+.table-actions button[aria-label] { width:30px; height:30px; padding:5px; display:inline-flex; align-items:center;justify-content:center; }
+@media(max-width:768px){.table-actions button[aria-label]{width:38px;height:38px}}
 /* ============================================
    СТРОКА
    ============================================ */
@@ -179,7 +149,7 @@ const handleRowClick = () => {
 }
 
 .lesson-card-row:hover {
-  background: #f0f7ff;
+  background: var(--color-primary-bg);
 }
 
 .lesson-card-row td {
@@ -222,7 +192,7 @@ const handleRowClick = () => {
   margin-bottom: 2px;
 }
 
-.edu-level { font-weight: 500; color: #0d6efd; }
+.edu-level { font-weight: 500; color: var(--color-primary); }
 .edu-faculty { color: #495057; }
 .edu-course { color: #6c757d; }
 .edu-empty { color: #adb5bd; font-size: 13px; }
@@ -388,11 +358,11 @@ const handleRowClick = () => {
 
 .btn-outline-primary {
   background: transparent;
-  color: #0d6efd;
-  border: 1px solid #0d6efd;
+  color: var(--color-primary);
+  border: 1px solid var(--color-primary);
 }
 .btn-outline-primary:hover {
-  background: #0d6efd;
+  background: var(--color-primary);
   color: white;
 }
 
@@ -415,4 +385,10 @@ const handleRowClick = () => {
   background: #dc3545;
   color: white;
 }
+
+.education-inline { color: var(--color-text-secondary); font-size: 12px; display: flex; flex-wrap: wrap; gap: 4px 8px; }
+.lesson-more { font-size: 12px; color: var(--color-text-secondary); }
+.lesson-more summary { cursor: pointer; }
+.actions-cell .table-actions {display:grid;grid-template-columns:repeat(2,30px);gap:4px;justify-content:end}
+.actions-cell .table-actions :deep(button.btn) {width:30px;height:30px;min-height:30px;min-width:30px;padding:0;justify-content:center}
 </style>

@@ -214,13 +214,13 @@ const resetFilters = () => {
 }
 
 .btn-primary {
-  background: #0d6efd;
+  background: var(--color-primary);
   color: white;
-  border-color: #0d6efd;
+  border-color: var(--color-primary);
 }
 
 .btn-primary:hover {
-  background: #0b5ed7;
+  background: var(--color-primary-dark);
 }
 
 .btn-outline-secondary {

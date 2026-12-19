@@ -1,5 +1,5 @@
 <template>
-  <div class="log-mobile-card" @click="$emit('open-details', log)">
+  <div class="log-mobile-card" v-swipe="{left:['Подробности', () => $emit('open-details',log)]}" @click="$emit('open-details', log)">
     <div class="card-header">
       <span class="log-id">#{{ log.id }}</span>
       <span class="badge" :class="actionClass">{{ label || log.action }}</span>
@@ -32,7 +32,7 @@
     </div>
 
     <div class="card-actions" v-if="log.details">
-      <button class="btn btn-outline-info btn-sm" @click.stop="$emit('open-details', log)">
+      <button class="btn btn-outline-secondary btn-sm" @click.stop="$emit('open-details', log)">
         <IconEye class="btn-icon" />
         Детали
       </button>
@@ -41,6 +41,7 @@
 </template>
 
 <script setup>
+import { vSwipe } from '../../composables/swipe'
 import { computed } from 'vue';
 import { useFormatters } from '../../composables/useFormatters';
 import { IconEye } from '../icons';
@@ -200,16 +201,7 @@ const entityLabel = computed(() => {
   stroke: currentColor;
 }
 
-.btn-outline-info {
-  background: transparent;
-  color: #0dcaf0;
-  border-color: #0dcaf0;
-}
 
-.btn-outline-info:hover {
-  background: #0dcaf0;
-  color: white;
-}
 
 .btn-sm {
   padding: 6px 12px;

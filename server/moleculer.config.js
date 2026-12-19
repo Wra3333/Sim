@@ -41,6 +41,8 @@ module.exports = {
 
   async created() {
     await sequelize.authenticate();
+    await require('./src/template-category')(sequelize);
+    await require('./src/equipment-photos')(sequelize);
     await sequelize.sync({ alter: true });
     console.log('✅ Connected to PostgreSQL');
     console.log('✅ Tables synced');

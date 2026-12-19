@@ -7,18 +7,14 @@
       </h2>
       <p>Управление шаблонами занятий</p>
 
-      <ProblemTemplatesAlert
-        v-if="!loading"
-        :templates="templatesItems"
-        :equipment-list="allEquipment"
-        :on-edit-click="openEditForm"
-      />
+      <AttentionPanel v-if="isNarrow || isMobile" ref="notices" kind="templates" :editable="canCreate" @edit="openEditForm" />
 
       <div class="toolbar">
+        <ReportButton kind="templates" :filters="pageQuery" :items="paginatedItems" :total="totalItems" />
         <button
-          v-if="authStore.hasRole('admin', 'methodist', 'lab_assistant')"
+          v-if="canCreate"
           class="btn btn-primary"
-          @click="openCreateForm"
+          @click="toggleCreateForm"
         >
           <IconPlus class="btn-icon" />
           <span class="btn-text">Создать шаблон</span>
@@ -26,7 +22,7 @@
 
         <ShowAllButton
           v-if="!loading && showPagination"
-          :count="filteredTemplates.length"
+          :count="totalItems"
           :expanded="showAll"
           @toggle="toggleShowAll"
         />
@@ -47,6 +43,17 @@
         </span>
       </div>
 
+      <div class="categories">
+        <FilterTabs v-model="templatesFilters.category" label="Категория шаблонов" :options="categoryTabs" />
+        <select v-if="extraCategories.length" class="form-select" aria-label="Другие категории"
+          :value="extraCategories.includes(templatesFilters.category) ? templatesFilters.category : ''"
+          @change="templatesFilters.category = $event.target.value">
+          <option value="">••• Ещё</option>
+          <option v-for="name in extraCategories" :key="name">{{ name }}</option>
+        </select>
+      </div>
+
+      <EquipmentTagFilter v-model="templatesFilters.tag" :items="[]" :remote-tags="uniqueTags" aria-label="Метатеги шаблонов" />
       <!-- DESKTOP -->
       <template v-if="!isMobile">
         <div class="filters">
@@ -70,13 +77,6 @@
           </div>
 
           <div class="filter-group">
-            <label>Метатег</label>
-            <select v-model="templatesFilters.tag" class="form-control">
-              <option value="">Все теги</option>
-              <option v-for="tag in uniqueTags" :key="tag" :value="tag">{{ tag }}</option>
-            </select>
-          </div>
-          <div class="filter-group">
             <label>Поиск</label>
             <input
               v-model="templatesFilters.search"
@@ -96,7 +96,7 @@
 
         <TemplatesTableSkeleton v-if="loading" />
 
-        <div v-else-if="filteredTemplates.length === 0" class="empty-state">
+        <div v-else-if="paginatedItems.length === 0" v-show="!pageFailed" class="empty-state">
           <IconList class="empty-icon" />
           <span>Нет шаблонов</span>
         </div>
@@ -105,22 +105,11 @@
           <table class="templates-table">
             <thead>
               <tr>
-                <th class="col-date sortable" :class="{ 'sort-active': sortField === 'created_at' }" @click="toggleSort('created_at')">
-                  Дата создания
-                  <span class="sort-icon" v-if="sortField === 'created_at'">{{ sortDirection === 'desc' ? '↓' : '↑' }}</span>
-                </th>
-                <th class="col-title sortable" :class="{ 'sort-active': sortField === 'title' }" @click="toggleSort('title')">
-                  Название
-                  <span class="sort-icon" v-if="sortField === 'title'">{{ sortDirection === 'desc' ? '↓' : '↑' }}</span>
-                </th>
-                <th class="col-discipline sortable" :class="{ 'sort-active': sortField === 'discipline' }" @click="toggleSort('discipline')">
-                  Дисциплина
-                  <span class="sort-icon" v-if="sortField === 'discipline'">{{ sortDirection === 'desc' ? '↓' : '↑' }}</span>
-                </th>
-                <th class="col-equipment">Оборудование</th>
-                <th class="col-status sortable" :class="{ 'sort-active': sortField === 'status' }" @click="toggleSort('status')">
-                  Статус
-                  <span class="sort-icon" v-if="sortField === 'status'">{{ sortDirection === 'desc' ? '↓' : '↑' }}</span>
+                <th v-for="column in sortColumns" :key="column.key" :class="['sortable',column.css]"
+                    :aria-sort="sortField === column.key ? (sortDirection === 'desc' ? 'descending' : 'ascending') : null">
+                  <button type="button" :title="column.hint" @click="toggleSort(column.key)">
+                    {{ column.label }}<span aria-hidden="true">{{ sortField === column.key ? (sortDirection === 'desc' ? '↓' : '↑') : '↕' }}</span>
+                  </button>
                 </th>
                 <th class="col-actions">Действия</th>
               </tr>
@@ -144,7 +133,7 @@
       <template v-else>
         <TemplatesTableSkeleton v-if="loading" />
 
-        <div v-else-if="filteredTemplates.length === 0" class="empty-state">
+        <div v-else-if="paginatedItems.length === 0" v-show="!pageFailed" class="empty-state">
           <IconList class="empty-icon" />
           <span>Нет шаблонов</span>
         </div>
@@ -161,6 +150,9 @@
         </div>
       </template>
 
+      <PageLoadError v-if="pageFailed" :partial="paginatedItems.length > 0" @retry="retryPage" />
+      <div v-else-if="hasMore && !loading && !loadingMore" ref="pageSentinel" style="height: 1px"></div>
+      <span v-if="loadingMore" role="status">Загрузка…</span>
       <Pagination
         v-if="!loading && showPagination && !showAll"
         v-model:current-page="currentPage"
@@ -194,13 +186,6 @@
                   </select>
                 </div>
                 <div class="filter-group">
-                  <label>Метатег</label>
-                  <select v-model="templatesFilters.tag" class="form-control">
-                    <option value="">Все теги</option>
-                    <option v-for="tag in uniqueTags" :key="tag" :value="tag">{{ tag }}</option>
-                  </select>
-                </div>
-                <div class="filter-group">
                   <label>Поиск</label>
                   <input v-model="templatesFilters.search" type="text" class="form-control" placeholder="Название, дисциплина, тег..." />
                 </div>
@@ -216,9 +201,11 @@
         </div>
       </transition>
 
-      <TemplateFormDrawer
+      <TemplateFormDrawer ref="formDrawer"
         :visible="showForm"
         :template="editingItem"
+        :available-tags="uniqueTags" :categories="categories"
+        :equipment-options="formEquipment"
         @close="closeForm"
         @save="onSaved"
       />
@@ -237,13 +224,8 @@
 
     <!-- САЙДБАР: только > 1400px -->
     <div v-if="!isMobile && !isNarrow" class="templates-sidebar">
-      <ProblemEquipmentSidebar
-        :lessons="lessonsItems"
-        :templates="templatesItems"
-        :equipment-list="allEquipment"
-        :limit="3"
-        :show-actions="false"
-      />
+      <AttentionPanel ref="notices" kind="templates" :editable="canCreate" @edit="openEditForm" />
+
       <SidebarFilterList
         title="Дисциплины"
         :icon="IconList"
@@ -258,23 +240,31 @@
 </template>
 
 <script setup>
+import EquipmentTagFilter from '../components/EquipmentTagFilter.vue';
+import ReportButton from '../components/ReportButton.vue';
 import ShowAllButton from '../components/ShowAllButton.vue';
-import { ref, computed, onMounted, onActivated, watch, onBeforeUnmount } from 'vue';
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue';
 import { storeToRefs } from 'pinia';
-import { useTemplatesStore, useLessonsStore, useEquipmentStore } from '../stores';
+import { useTemplatesStore } from '../stores';
 import { useUiStore } from '../stores/ui.store';
 import { useToastStore } from '../stores/toastStore';
 import { useAuthStore } from '../stores/auth.store';
 import { useUrlSync } from '../composables/useUrlSync';
+import { useFormShortcut } from '../composables/useFormShortcut';
 import { useConfirm } from '../composables/useConfirm';
 import TemplateFormDrawer from '../components/templates/TemplateFormDrawer.vue';
 import TemplateCard from '../components/templates/TemplateCard.vue';
 import TemplateMobileCard from '../components/templates/TemplateMobileCard.vue';
 import TemplatesTableSkeleton from '../components/templates/TemplatesTableSkeleton.vue';
 import ConfirmModal from '../components/ConfirmModal.vue';
-import ProblemEquipmentSidebar from '../components/ProblemEquipmentSidebar.vue';
-import ProblemTemplatesAlert from '../components/ProblemTemplatesAlert.vue';
+import AttentionPanel from '../components/AttentionPanel.vue';
+const notices = ref(null);
+import { refDebounced } from '@vueuse/core';
+import { cleanPageFilters, useServerPages } from '../composables/useServerPages';
+import { templatesApi, equipmentApi } from '../api';
+import FilterTabs from '../components/FilterTabs.vue';
 import Pagination from '../components/Pagination.vue';
+import PageLoadError from '../components/PageLoadError.vue';
 import SidebarFilterList from '../components/SidebarFilterList.vue';
 import {
   IconTemplates, IconPlus, IconReset, IconList, IconFilter
@@ -282,16 +272,15 @@ import {
 
 const uiStore = useUiStore();
 const templatesStore = useTemplatesStore();
-const lessonsStore = useLessonsStore();
-const equipmentStore = useEquipmentStore();
 const toast = useToastStore();
 const authStore = useAuthStore();
+const canCreate = computed(() => authStore.hasRole('admin', 'methodist', 'lab_assistant'));
 
 const { show, config, confirm, onConfirm, onCancel } = useConfirm();
 
-const { items: templatesItems } = storeToRefs(templatesStore);
-const { items: lessonsItems } = storeToRefs(lessonsStore);
-const { allEquipment } = storeToRefs(equipmentStore);
+const formEquipment = ref([]);
+const templateOptions = ref({ disciplines: [], tags: [] });
+const allEquipment = ref([]);
 const { filters, pagination, editing } = storeToRefs(uiStore);
 
 // ===== MOBILE (≤1100px) =====
@@ -326,18 +315,13 @@ onBeforeUnmount(() => {
 
 const { openFromUrl } = useUrlSync({
   resolvers: {
-    template: async (id) => {
-      if (templatesItems.value.length === 0) await templatesStore.fetchAll();
-      return templatesItems.value.find((t) => t.id === id) ?? null;
-    }
+    template: async id => (await templatesApi.getById(id)).data
   }
 });
 
-const loading = ref(true);
+const focusedItem = ref(null);
 
-const editingItem = computed(() =>
-  templatesItems.value.find((t) => t.id === editing.value.template) || null
-);
+const editingItem = computed(() => editing.value.template === focusedItem.value?.id ? focusedItem.value : null);
 
 const showForm = computed({
   get: () =>
@@ -348,7 +332,7 @@ const showForm = computed({
 
 const templatesFilters = computed({
   get: () => filters.value.templates || {
-    status: '', discipline: '', search: '', tag: '',
+    category: '', status: '', discipline: '', search: '', tag: '',
     sortField: 'created_at', sortDirection: 'desc'
   },
   set: (val) => { filters.value.templates = val; }
@@ -364,6 +348,13 @@ const sortDirection = computed({
   set: (val) => { templatesFilters.value = { ...templatesFilters.value, sortDirection: val }; }
 });
 
+const sortColumns = [
+  {key:'created_at',label:'Дата создания',css:'col-date'},
+  {key:'title',label:'Название',css:'col-title'},
+  {key:'discipline',label:'Дисциплина',css:'col-discipline'},
+  {key:'equipment',label:'Оборудование',css:'col-equipment',hint:'По количеству единиц оборудования'},
+  {key:'status',label:'Статус',css:'col-status'}
+]
 const toggleSort = (field) => {
   if (sortField.value === field) {
     sortDirection.value = sortDirection.value === 'desc' ? 'asc' : 'desc';
@@ -388,98 +379,21 @@ const activeFiltersCount = computed(() => {
   let n = 0;
   const f = templatesFilters.value;
   if (f.status) n++;
+  if (f.category) n++;
   if (f.discipline) n++;
   if (f.search) n++;
   if (f.tag) n++;
   return n;
 });
 
-const uniqueTags = computed(() => [...new Set(
-  templatesItems.value.flatMap(item => Array.isArray(item.tags) ? item.tags : [])
-)].sort((a, b) => a.localeCompare(b, 'ru')));
-
-const filterConfig = {
-  tag: {
-    filterFn: (item, value) => !value || (Array.isArray(item.tags) && item.tags.includes(value))
-  },
-  status: {
-    filterFn: (item, value) => {
-      if (!value) return true;
-      if (value === 'active') return item.is_active === true;
-      if (value === 'inactive') return item.is_active === false;
-      return true;
-    }
-  },
-  discipline: {
-    filterFn: (item, value) => !value || item.discipline === value
-  },
-  search: {
-    filterFn: (item, value) => {
-      if (!value) return true;
-      const query = value.toLowerCase().trim();
-      return item.title?.toLowerCase().includes(query)
-          || item.discipline?.toLowerCase().includes(query)
-          || (Array.isArray(item.tags) && item.tags.some(tag => tag.toLowerCase().includes(query)));
-    }
-  }
-};
-
-const filteredTemplates = computed(() => {
-  const list = [...templatesItems.value];
-  const field = sortField.value;
-  const dir = sortDirection.value === 'desc' ? -1 : 1;
-
-  list.sort((a, b) => {
-    let va, vb;
-    if (field === 'created_at') {
-      va = new Date(a.created_at).getTime() || 0;
-      vb = new Date(b.created_at).getTime() || 0;
-      return (va - vb) * dir;
-    }
-    if (field === 'title') {
-      va = (a.title || '').toLowerCase();
-      vb = (b.title || '').toLowerCase();
-    } else if (field === 'discipline') {
-      va = (a.discipline || '').toLowerCase();
-      vb = (b.discipline || '').toLowerCase();
-    } else if (field === 'status') {
-      va = a.is_active ? 0 : 1;
-      vb = b.is_active ? 0 : 1;
-    } else {
-      return 0;
-    }
-    if (va < vb) return -1 * dir;
-    if (va > vb) return 1 * dir;
-    return 0;
-  });
-
-  const allFilters = { ...templatesFilters.value };
-
-  return list.filter((item) => {
-    let result = true;
-    for (const [key, cfg] of Object.entries(filterConfig)) {
-      const filterValue = allFilters[key];
-      if (filterValue !== undefined && filterValue !== null && filterValue !== '') {
-        if (Array.isArray(filterValue)) {
-          if (filterValue.length > 0) result = result && cfg.filterFn(item, filterValue);
-        } else {
-          result = result && cfg.filterFn(item, filterValue);
-        }
-      }
-    }
-    return result;
-  });
-});
-
-const uniqueDisciplines = computed(() => {
-  const disciplines = templatesItems.value
-    .map((t) => t.discipline)
-    .filter((d) => d && d.trim() !== '');
-  return [...new Set(disciplines)].sort();
-});
-
-const getDisciplineCount = (discipline) =>
-  templatesItems.value.filter((t) => t.discipline === discipline).length;
+const categories = computed(() => templateOptions.value.categories || []);
+const visibleCount = computed(() => isMobile.value ? 2 : 5);
+const extraCategories = computed(() => categories.value.slice(visibleCount.value));
+const categoryTabs = computed(() => [{ label: 'Все категории', value: '' },
+  ...categories.value.slice(0, visibleCount.value).map(value => ({ label: value, value }))]);
+const uniqueTags = computed(() => templateOptions.value.tags);
+const uniqueDisciplines = computed(() => templateOptions.value.disciplines.map(item => item.discipline));
+const getDisciplineCount = discipline => Number(templateOptions.value.disciplines.find(item => item.discipline === discipline)?.count || 0);
 
 const toggleDiscipline = (discipline) => {
   if (templatesFilters.value.discipline === discipline) {
@@ -490,44 +404,29 @@ const toggleDiscipline = (discipline) => {
   resetPage();
 };
 
-const showAll = ref(false);
-const toggleShowAll = () => {
-  showAll.value = !showAll.value;
-  currentPage.value = 1;
-};
 const pageSize = 7;
+const searchTerm = refDebounced(computed(() => templatesFilters.value.search?.trim()), 200);
+const pageQuery = computed(() => {
+  const { status, search, ...filters } = templatesFilters.value;
+  return cleanPageFilters({ ...filters, search: searchTerm.value, is_active: status ? status === 'active' : undefined });
+});
+const {
+  items: paginatedItems, total: totalItems, loading, loadingMore, failed: pageFailed,
+  sentinel: pageSentinel, hasMore, showAll, totalPages, showPagination,
+  toggleShowAll, load: loadPage, retry: retryPage
+} = useServerPages({
+  page: currentPage, pageSize, filters: pageQuery,
+  request: async params => (await templatesApi.getAll(params)).data
+});
 const resetPage = () => { currentPage.value = 1; };
 
-const totalPages = computed(() =>
-  Math.ceil(filteredTemplates.value.length / pageSize) || 1
-);
-
-const paginatedItems = computed(() => {
-  if (showAll.value) return filteredTemplates.value;
-  const start = (currentPage.value - 1) * pageSize;
-  return filteredTemplates.value.slice(start, start + pageSize);
-});
-
-const showPagination = computed(() => filteredTemplates.value.length > pageSize);
-watch(showPagination, hasPages => {
-  if (!hasPages) showAll.value = false;
-});
-
-const loadData = async () => {
-  loading.value = true;
-  try {
-    await Promise.all([
-      templatesStore.fetchAll(),
-      lessonsStore.fetchAll(),
-      equipmentStore.fetchAll()
-    ]);
-  } catch (error) {
-    console.error('Error loading data:', error);
-    toast.error('Ошибка загрузки данных');
-  } finally {
-    loading.value = false;
-  }
-};
+async function loadData() {
+  notices.value?.refresh();
+  await Promise.allSettled([
+    loadPage(),
+    templatesApi.options().then(({ data }) => { templateOptions.value = data; }),
+  ]);
+}
 
 const resetAllFilters = () => {
   uiStore.resetFilters('templates');
@@ -536,22 +435,11 @@ const resetAllFilters = () => {
   mobileFiltersOpen.value = false;
 };
 
-const handleKeydown = (e) => {
-  if (isMobile.value) return;
-  if (e.key === 'Enter') {
-    const tag = e.target.tagName.toLowerCase();
-    if (tag !== 'input' && tag !== 'textarea' && tag !== 'select') {
-      e.preventDefault();
-      if (showForm.value) closeForm();
-      else openCreateForm();
-    }
-  }
-};
-
 const openCreateForm = () => uiStore.openCreate('template');
 
 const openEditForm = (template) => {
   if (!template?.id) return;
+  focusedItem.value = template;
   uiStore.openEdit('template', template.id);
 };
 
@@ -582,33 +470,54 @@ const deleteTemplate = async (id) => {
   }
 };
 
-watch(
-  [
-    () => templatesFilters.value.status,
-    () => templatesFilters.value.discipline,
-    () => templatesFilters.value.search,
-    () => templatesFilters.value.tag
-  ],
-  () => { resetPage(); },
-  { deep: true }
-);
-
+onBeforeUnmount(() => window.removeEventListener('paged-list-refresh', loadData));
 onMounted(async () => {
+  window.addEventListener('paged-list-refresh', loadData);
   await loadData();
   const { found, item, id } = await openFromUrl('template', { queryKey: 'templates_edit' });
   if (found) openEditForm(item);
   else if (id) toast.warning(`Шаблон с ID ${id} не найден`);
-  document.addEventListener('keydown', handleKeydown);
 });
 
-onActivated(() => { loadData(); });
 
-onBeforeUnmount(() => {
-  document.removeEventListener('keydown', handleKeydown);
+const formDrawer = ref(null);
+watch(showForm, visible => {
+  if (visible) equipmentApi.getAll({ catalog: true }).then(({ data }) => { formEquipment.value = data; })
+    .catch(() => toast.error('Не удалось загрузить оборудование для формы'));
 });
+watch(paginatedItems, async (items, _, onCleanup) => {
+  let current = true;
+  onCleanup(() => { current = false; });
+  const ids = [...new Set(items.flatMap(item => Array.isArray(item.equipment_list)
+    ? item.equipment_list.map(row => Number(row.equipment_id)).filter(id => Number.isInteger(id) && id > 0) : []))];
+  const known = new Set(allEquipment.value.map(item => item.id));
+  const missing = ids.filter(id => !known.has(id));
+  try {
+    const rows = [];
+    for (let start = 0; start < missing.length; start += 100) {
+      const { data } = await equipmentApi.page({ ids: missing.slice(start, start + 100), projection: 'options', limit: 100 });
+      rows.push(...data.items);
+    }
+    if (current) allEquipment.value.push(...rows);
+  } catch {
+    if (current) toast.error('Не удалось загрузить названия оборудования');
+  }
+}, { deep: true });
+const toggleCreateForm = useFormShortcut({
+  open: openCreateForm,
+  close: () => formDrawer.value?.requestClose(),
+  visible: showForm,
+  canOpen: canCreate,
+  blocked: () => mobileFiltersOpen.value || show.value
+});
+import { useNoticeTarget } from '../composables/useNoticeTarget'
+useNoticeTarget('/templates', templatesApi, openEditForm, () => canCreate.value)
 </script>
 
 <style scoped>
+.categories {display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px}
+.categories select {width:auto;max-width:100%;margin-bottom:10px}
+.categories :deep(button) {overflow-wrap:anywhere;max-width:100%}
 .templates-wrapper { display: flex; gap: 20px; }
 .templates-main { flex: 1; min-width: 0; }
 .templates-sidebar {
@@ -620,7 +529,7 @@ h2 {
   font-size: 24px; font-weight: 600; margin-bottom: 4px;
   color: #212529; display: flex; align-items: center; gap: 8px;
 }
-h2 .title-icon { width: 24px; height: 24px; stroke: #212529; }
+h2 .title-icon { width: 24px; height: 24px; stroke: currentColor; }
 p { color: #6c757d; margin-bottom: 16px; }
 
 .toolbar {
@@ -646,14 +555,14 @@ p { color: #6c757d; margin-bottom: 16px; }
   padding: 0 6px; font-size: 10.5px; line-height: 16px;
   min-width: 16px; text-align: center;
 }
-.btn-primary { background: #0d6efd; color: white; border-color: #0d6efd; }
-.btn-primary:hover { background: #0b5ed7; border-color: #0a58ca; }
+.btn-primary { background: var(--color-primary); color: white; border-color: var(--color-primary); }
+.btn-primary:hover { background: var(--color-primary-dark); border-color: var(--color-primary-dark); }
 .btn-outline-secondary { background: transparent; color: #6c757d; border: 1px solid #6c757d; }
 .btn-outline-secondary:hover { background: #6c757d; color: white; }
 .btn-active {
-  background: #e7f1ff !important;
-  color: #0d6efd !important;
-  border-color: #0d6efd !important;
+  background: var(--color-primary-light) !important;
+  color: var(--color-primary) !important;
+  border-color: var(--color-primary) !important;
 }
 
 .filters {
@@ -673,8 +582,8 @@ p { color: #6c757d; margin-bottom: 16px; }
   font-size: 14px; background: white; width: 100%;
 }
 .filter-group .form-control:focus {
-  border-color: #80bdff; outline: 0;
-  box-shadow: 0 0 0 0.2rem rgba(0, 123, 255, 0.25);
+  border-color: var(--color-primary-ring); outline: 0;
+  box-shadow: 0 0 0 0.2rem rgba(var(--color-primary-rgb), 0.25);
 }
 
 .actions {
@@ -689,7 +598,7 @@ p { color: #6c757d; margin-bottom: 16px; }
   background: white; border-radius: 12px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
   border: 1px solid #e9ecef;
-  overflow: hidden;
+  overflow: clip;
 }
 
 .templates-table {
@@ -728,13 +637,13 @@ p { color: #6c757d; margin-bottom: 16px; }
   transition: background 0.15s;
 }
 .templates-table th.sortable:hover { background: #e9ecef; }
-.templates-table th.sort-active { color: #0d6efd; }
+.templates-table th.sort-active { color: var(--color-primary); }
 
 .sort-icon {
   display: inline-block;
   margin-left: 4px;
   font-size: 12px;
-  color: #0d6efd;
+  color: var(--color-primary);
   font-weight: 700;
 }
 
@@ -859,4 +768,5 @@ p { color: #6c757d; margin-bottom: 16px; }
 @media (max-width: 480px) {
   .drawer-window { width: 100vw; max-width: 100vw; }
 }
+@media(max-width:1200px){.table-container {overflow:auto;max-height:70dvh}}
 </style>

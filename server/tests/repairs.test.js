@@ -134,6 +134,17 @@ describe('Repairs Service Tests', () => {
       expect(result.length).toBeGreaterThanOrEqual(2);
     });
 
+    it('should paginate repairs with a stable order and return the overall totals', async () => {
+      const params = { limit: 1, sortField: 'equipment', sortDirection: 'asc' };
+      const first = await invoke(repairsService.actions.list, { params: { ...params, page: 1 } });
+      const second = await invoke(repairsService.actions.list, { params: { ...params, page: 2 } });
+      expect(first.total).toBe(2);
+      expect(first.stats).toEqual({ active: 2, resolved: 0 });
+      expect(first.items).toHaveLength(1);
+      expect(second.items).toHaveLength(1);
+      expect(first.items[0].id).not.toBe(second.items[0].id);
+    });
+
     it('should filter by equipment_id', async () => {
       const result = await invoke(repairsService.actions.list, {
         params: { equipment_id: testEquipmentId }

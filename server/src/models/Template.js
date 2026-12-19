@@ -11,6 +11,7 @@ const Template = sequelize.define('Template', {
     type: DataTypes.STRING(255),
     allowNull: false
   },
+  category: { type: DataTypes.STRING(100), allowNull: false, defaultValue: '' },
   discipline: {
     type: DataTypes.STRING(255),
     allowNull: false

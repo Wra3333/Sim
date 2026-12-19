@@ -1,11 +1,11 @@
 <template>
   <div 
-    class="equipment-card" 
+    class="equipment-card" v-swipe="{left:['История поломок', () => $emit('history',equipment)], right:authStore.hasRole('admin','methodist','technician') && ['Изменить', () => $emit('edit',equipment)]}"
     :class="{ 'archived': equipment.is_archived }"
     @contextmenu.prevent="handleContextMenu"
   >
     <div class="card-image" @click="handlePhotoClick">
-      <img v-if="photo" :src="photoUrl" alt="Фото оборудования" />
+      <img v-if="photo" :src="photoUrl" alt="Фото оборудования" loading="lazy" decoding="async" />
       <div v-else class="image-placeholder">
         <IconEquipment class="placeholder-icon" />
       </div>
@@ -21,7 +21,7 @@
           {{ inventoryNumber }}
         </span>
         <span class="badge" :class="statusClass">
-          <IconCheck v-if="workingStatus === 'Исправен' || workingStatus === 'Частично неисправен'" class="badge-icon" />
+          <IconCheck v-if="workingStatus === 'Исправен'" class="badge-icon" />
           <IconAlert v-else class="badge-icon" />
           {{ workingStatus }}
         </span>
@@ -32,47 +32,26 @@
       </h3>
       <p class="subtitle">{{ inventoryName }}</p>
 
-      <p class="description" v-if="description || hasExtraData">
-        <IconList class="desc-icon" />
-        <span class="description-text">
-          <template v-if="description">{{ description }}</template>
-          <template v-if="description && hasExtraData">. </template>
-          <template v-if="hasExtraData">
-            <template v-if="showCountry">Страна - {{ showCountry }}</template>
-            <template v-if="showCountry && (showManufacturer || showPrice || showRealismClass || showOriginalName)">, </template>
-            <template v-if="showManufacturer">Фирма - {{ showManufacturer }}</template>
-            <template v-if="showManufacturer && (showPrice || showRealismClass || showOriginalName)">, </template>
-            <template v-if="showPrice">Стоимость - {{ showPrice }} ₽</template>
-            <template v-if="showPrice && (showRealismClass || showOriginalName)">, </template>
-            <template v-if="showRealismClass">Класс реалистичности - {{ showRealismClass }}</template>
-            <template v-if="showRealismClass && showOriginalName">, </template>
-            <template v-if="showOriginalName">Оригинальное название - {{ showOriginalName }}</template>
-          </template>
-        </span>
-      </p>
-
-      <div class="meta">
-        <span>
-          <IconCalendar class="meta-icon" />
-          Год закупки: {{ yearOfRelease }}
-        </span>
-        <span class="badge" :class="writeOffClass">
-          <IconCheck v-if="writeOffStatus === 'На балансе'" class="badge-icon" />
-          <IconAlert v-else class="badge-icon" />
-          {{ writeOffStatus }}
-        </span>
-      </div>
-
-      <p class="purchase-basis" v-if="purchaseBasis">
-        <IconReceipt class="purchase-icon" />
-        Основание закупки: {{ purchaseBasis }}
-      </p>
+      <details class="equipment-card-details">
+        <summary>Описание и сведения</summary>
+        <dl class="equipment-specs">
+          <div><dt>Производитель</dt><dd>{{ showManufacturer || '—' }}</dd></div>
+          <div><dt>Страна</dt><dd>{{ showCountry || '—' }}</dd></div>
+          <div><dt>Стоимость</dt><dd>{{ showPrice ? showPrice + ' ₽' : '—' }}</dd></div>
+          <div><dt>Класс реалистичности</dt><dd>{{ showRealismClass || '—' }}</dd></div>
+          <div><dt>Год закупки</dt><dd>{{ yearOfRelease || '—' }}</dd></div>
+          <div><dt>Основание закупки</dt><dd>{{ purchaseBasis || '—' }}</dd></div>
+        </dl>
+        <span class="badge account-status" :class="writeOffClass">{{ writeOffStatus }}</span>
+        <p v-if="description">{{ description }}</p>
+        <p v-if="showOriginalName">{{ showOriginalName }}</p>
+      </details>
 
       <div class="actions" @click.stop>
         <template v-if="equipment.is_archived">
           <button
             v-if="authStore.hasRole('admin', 'methodist', 'technician')"
-            class="btn btn-sm btn-outline-primary"
+            class="btn btn-sm btn-outline-secondary"
             @click="$emit('edit', equipment)"
           >
             <IconEdit class="btn-icon" />
@@ -87,25 +66,20 @@
             Восстановить
           </button>
 
-          <button class="btn btn-sm btn-outline-secondary" @click="$emit('history', equipment)">
+          <button class="btn btn-sm btn-outline-secondary btn-history" @click="$emit('history', equipment)">
             <IconHistory class="btn-icon" />
             История
           </button>
 
-          <button
-            v-if="authStore.isAdmin"
-            class="btn btn-sm btn-danger btn-full-width"
-            @click="$emit('deletePermanent', equipment.id)"
-          >
-            <IconTrash class="btn-icon" />
-            Удалить навсегда
-          </button>
+          <template v-if="authStore.isAdmin">
+            <button type="button" @click="$emit('deletePermanent', equipment.id)" class="btn btn-sm btn-outline-danger" title="Удалить навсегда" aria-label="Удалить навсегда"><IconTrash class="btn-icon" /></button>
+          </template>
         </template>
 
         <template v-else>
           <button
             v-if="authStore.hasRole('admin', 'methodist', 'technician')"
-            class="btn btn-sm btn-outline-primary"
+            class="btn btn-sm btn-outline-secondary"
             @click="$emit('edit', equipment)"
           >
             <IconEdit class="btn-icon" />
@@ -142,6 +116,7 @@
 </template>
 
 <script setup>
+import { vSwipe } from '../../composables/swipe'
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import { getPhotoUrl } from '../../config';
 import { useStatusClasses } from '../../composables/useStatusClasses';
@@ -275,6 +250,9 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.table-actions { flex-wrap:wrap; }
+.table-actions button[aria-label] { width:30px; height:30px; padding:5px; display:inline-flex; align-items:center;justify-content:center; }
+@media(max-width:768px){.table-actions button[aria-label]{width:38px;height:38px}}
 .equipment-card {
   background: white;
   border-radius: 12px;
@@ -296,7 +274,7 @@ onBeforeUnmount(() => {
 
 .card-image {
   height: 140px;
-  background: #f4f7fc;
+  background: var(--color-bg);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -334,8 +312,8 @@ onBeforeUnmount(() => {
   position: absolute;
   top: 8px;
   right: 8px;
-  background: #ffc107;
-  color: #212529;
+  background: var(--color-primary-light);
+  color: var(--color-primary-dark);
   padding: 4px 10px;
   border-radius: 12px;
   font-size: 11px;
@@ -343,13 +321,13 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 4px;
-  box-shadow: 0 2px 8px rgba(255, 193, 7, 0.3);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
 }
 
 .archived-badge .archived-icon {
   width: 14px;
   height: 14px;
-  stroke: #212529;
+  stroke: currentColor;
 }
 
 .card-body {
@@ -371,8 +349,8 @@ onBeforeUnmount(() => {
 .inventory-number {
   font-size: 12px;
   font-weight: 600;
-  color: #4361ee;
-  background: #eef2ff;
+  color: var(--color-text-secondary);
+  background: var(--color-bg);
   padding: 2px 10px;
   border-radius: 4px;
   display: inline-flex;
@@ -384,7 +362,7 @@ onBeforeUnmount(() => {
 .inventory-number .inventory-icon {
   width: 12px;
   height: 12px;
-  stroke: #4361ee;
+  stroke: currentColor;
 }
 
 .title {
@@ -485,7 +463,8 @@ onBeforeUnmount(() => {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 8px;
+  margin-top: auto;
+  padding-top: 8px;
 }
 
 .actions .btn {
@@ -511,16 +490,16 @@ onBeforeUnmount(() => {
   stroke: white;
 }
 
-.btn-history {
+.actions .btn-history {
   flex: 1 1 100% !important;
-  background: #6c757d !important;
-  color: white !important;
-  border: 1.5px solid #ced4da !important;
+  background: var(--color-bg) !important;
+  color: var(--color-text) !important;
+  border: 1px solid var(--color-border) !important;
   justify-content: center;
 }
 
-.btn-history:hover {
-  background: #5c636a !important;
+.actions .btn-history:hover {
+  background: #e9eef3 !important;
 }
 
 .btn {
@@ -552,11 +531,11 @@ onBeforeUnmount(() => {
 
 .btn-outline-primary {
   background: transparent;
-  color: #0077c8;
-  border: 1.5px solid #0077c8;
+  color: var(--color-primary);
+  border: 1.5px solid var(--color-primary);
 }
 .btn-outline-primary:hover {
-  background: #0077c8;
+  background: var(--color-primary);
   color: white;
 }
 .btn-outline-primary:hover .btn-icon {
@@ -690,5 +669,17 @@ onBeforeUnmount(() => {
     flex-wrap: wrap;
     gap: 4px;
   }
+}
+
+.equipment-specs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; margin: 8px 0; }
+.equipment-specs dt { color: var(--color-text-secondary); font-size: 12px; font-weight: 500; }
+.equipment-specs dd { margin: 0; overflow-wrap: anywhere; }
+.account-status { align-self: flex-start; }
+.equipment-card-details { margin: 8px 0; overflow-wrap: anywhere; }
+.equipment-card-details summary { cursor: pointer; color: var(--color-text-secondary); }
+@media(min-width:769px) {
+  .card-body .subtitle { min-height: 2.8em; }
+  .equipment-specs dt {line-height:1.35}
+  .equipment-card-details {margin-bottom:0}
 }
 </style>

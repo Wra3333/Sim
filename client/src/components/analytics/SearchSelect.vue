@@ -149,9 +149,9 @@ watch(
 
 .search-select-trigger.open,
 .search-select-trigger:focus {
-  border-color: #80bdff;
+  border-color: var(--color-primary-ring);
   outline: 0;
-  box-shadow: 0 0 0 0.2rem rgba(0, 123, 255, 0.25);
+  box-shadow: 0 0 0 0.2rem rgba(var(--color-primary-rgb), 0.25);
 }
 
 .trigger-label {
@@ -195,9 +195,9 @@ watch(
 }
 
 .search-input:focus {
-  border-color: #80bdff;
+  border-color: var(--color-primary-ring);
   outline: 0;
-  box-shadow: 0 0 0 0.15rem rgba(0, 123, 255, 0.2);
+  box-shadow: 0 0 0 0.15rem rgba(var(--color-primary-rgb), 0.2);
 }
 
 .options {
@@ -222,8 +222,8 @@ watch(
 }
 
 .option.selected {
-  background: #e7f1ff;
-  color: #0d6efd;
+  background: var(--color-primary-light);
+  color: var(--color-primary);
   font-weight: 500;
 }
 
